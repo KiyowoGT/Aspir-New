@@ -1,9 +1,5 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const fs = require('fs');
+const path = require('path');
 
 console.log('\n=== Postinstall Setup ===\n');
 
@@ -31,7 +27,7 @@ if (!fs.existsSync(dbPath)) {
 
 // Setup ffmpeg path for fluent-ffmpeg
 try {
-    const ffmpegPath = await import('@ffmpeg-installer/ffmpeg').then(m => m.path);
+    const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path;
     console.log(`FFmpeg installed at: ${ffmpegPath}`);
     
     // Create ffmpeg config file

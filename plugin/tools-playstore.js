@@ -1,6 +1,6 @@
-import { fetchJson } from '../lib/general/myfunc.js';
+const { fetchJson } = require('../lib/general/myfunc.js');
 
-export default {
+module.exports = {
   command: ['ps'],
   tags: ['information'],
   help: ['playstore', 'pstore'].map((a) => `${a} *text*`),

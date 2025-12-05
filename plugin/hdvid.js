@@ -1,53 +1,53 @@
-import { exec } from 'child_process';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+const { exec } = require('child_process')
+const fs = require('fs')
+const path = require('path')
 
-export default {
-  command: ['hdvid', 'hdvideo'], // Array command
-  tags: ['tools'], // Kategori
-  help: ['hdvid', 'hdvideo'].map((a) => `${a} *video*`), // Panduan
-  group: true, // Dapat digunakan di grup
-  private: true, // Dapat digunakan di private chat
-  execute: async (m, { aspir, quoted, command }) => { // Fungsi eksekusi
-    // Validasi MIME type
-    const mime = quoted?.mimetype || '';
+module.exports = {
+  command: ['hdvid', 'hdvideo'],
+  tags: ['tools'],
+  help: ['hdvid *reply video*', 'hdvideo *reply video*'],
+  group: true,
+  private: true,
+  
+  execute: async (m, { aspir, command, prefix }) => {
+    const reply = (text) => aspir.sendMessage(m.chat, { text }, { quoted: m })
+    
+    if (!m.quoted) {
+      return reply(`Reply video dengan caption ${prefix}${command}`)
+    }
+    
+    const mime = m.quoted.mimetype || ''
     if (!mime.startsWith('video/')) {
-      return m.reply(`Kirim/kutip video dengan caption ${command}`);
+      return reply(`Reply video dengan caption ${prefix}${command}`)
     }
 
-    // Unduh video dari pesan
-    const inputPath = await aspir.downloadAndSaveMediaMessage(quoted);
-    const __filename = fileURLToPath(import.meta.url);
-    const __dirname = path.dirname(__filename);
-    const outputPath = path.join(__dirname, 'hd_video.mp4');
+    await reply('Sedang memproses video ke HD...')
 
     try {
-      // Perintah FFMPEG untuk mengubah resolusi video ke 1080p
-      await new Promise((resolve, reject) => {
-        const ffmpegCommand = `ffmpeg -i "${inputPath}" -vf "scale=1920:1080:force_original_aspect_ratio=decrease" -c:v libx264 -crf 23 -preset fast -c:a copy "${outputPath}"`;
-        exec(ffmpegCommand, (error, stdout, stderr) => {
-          if (error) return reject(new Error(`FFMPEG Error: ${stderr || error.message}`));
-          resolve(stdout);
-        });
-      });
+      const buffer = await m.quoted.download()
+      const inputPath = path.join(__dirname, `input_${Date.now()}.mp4`)
+      const outputPath = path.join(__dirname, `hd_${Date.now()}.mp4`)
+      
+      fs.writeFileSync(inputPath, buffer)
 
-      // Kirim video hasil pemrosesan
-      await aspir.sendMessage(
-        m.chat,
-        {
-          video: fs.readFileSync(outputPath),
-          caption: 'Video berhasil diubah ke HD (1080p)!',
-        },
-        { quoted: m }
-      );
+      await new Promise((resolve, reject) => {
+        const ffmpegCommand = `ffmpeg -i "${inputPath}" -vf "scale=1920:1080:force_original_aspect_ratio=decrease" -c:v libx264 -crf 23 -preset fast -c:a copy "${outputPath}"`
+        exec(ffmpegCommand, (error, stdout, stderr) => {
+          if (error) return reject(new Error(`FFMPEG Error: ${stderr || error.message}`))
+          resolve(stdout)
+        })
+      })
+
+      await aspir.sendMessage(m.chat, {
+        video: fs.readFileSync(outputPath),
+        caption: 'Video berhasil diubah ke HD (1080p)!'
+      }, { quoted: m })
+
+      if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath)
+      if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath)
+      
     } catch (error) {
-      console.error('Error occurred:', error);
-      m.reply(`Terjadi kesalahan: ${error.message}`);
-    } finally {
-      // Hapus file sementara
-      if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
-      if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+      reply(`Terjadi kesalahan: ${error.message}`)
     }
   }
-};
+}

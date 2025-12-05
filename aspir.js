@@ -1,66 +1,61 @@
-import './lib/settings/settings.js'
-import { setupAutoReload } from './lib/autoreload.js';
-import baileysDefault, { BufferJSON, generateWAMessageFromContent, generateWAMessage, prepareWAMessageMedia, downloadContentFromMessage, proto, delay } from '@whiskeysockets/baileys'
-import axios from 'axios'
-import chalk from 'chalk'
-import { load as cheerio } from 'cheerio'
-import fs from 'fs'
-import fetch from 'node-fetch'
-import FormData from 'form-data'
-import { sizeFormatter } from 'human-readable'
+require('./lib/settings/settings.js')
+const { setupAutoReload } = require('./lib/autoreload.js')
+const { default: baileysDefault, BufferJSON, generateWAMessageFromContent, generateWAMessage, prepareWAMessageMedia, downloadContentFromMessage, proto, delay } = require('@whiskeysockets/baileys')
+const axios = require('axios')
+const chalk = require('chalk')
+const cheerio = require('cheerio').load
+const fs = require('fs')
+const fetch = require('node-fetch')
+const FormData = require('form-data')
+const { sizeFormatter } = require('human-readable')
 const format = sizeFormatter()
-import { Jimp } from 'jimp'
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
-import ms from 'parse-ms'
-import crypto from 'crypto';
-import moment from 'moment-timezone'
-import os from 'os'
-import path from 'path'
-import stream from 'stream'
-import util from 'util'
-import yts from 'yt-search';
-import QRCode from 'qrcode';
-import Gemini from 'btch-gemini';
-import pkg from 'file-type'
-const { fromBuffer } = pkg;
-import { exec, execSync } from 'child_process'
+const Jimp = require('jimp')
+const { join } = require('path')
+const ms = require('parse-ms')
+const crypto = require('crypto')
+const moment = require('moment-timezone')
+const os = require('os')
+const path = require('path')
+const stream = require('stream')
+const util = require('util')
+const yts = require('yt-search')
+const QRCode = require('qrcode')
+const Gemini = require('btch-gemini')
+const { fromBuffer } = require('file-type')
+const { exec, execSync } = require('child_process')
 
 //==========================
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 const getDatabasePath = () => join(__dirname, 'data', 'db', 'database.json');
 
 // Setup auto-reload functionality
 setupAutoReload();
 
-const { Saweria } = await import('./lib/general/saweria.js')
+const { Saweria } = require('./lib/general/saweria.js')
 const own = JSON.parse(fs.readFileSync('./data/owner.json').toString())
 const prem = JSON.parse(fs.readFileSync('./data/premium.json'))
 const res = JSON.parse(fs.readFileSync('./data/reseller.json').toString())
-const { addResponList, delResponList, isAlreadyResponList, isAlreadyResponListGroup, sendResponList, updateResponList, getDataResponList } = await import('./lib/general/scrape.js')
+const { addResponList, delResponList, isAlreadyResponList, isAlreadyResponListGroup, sendResponList, updateResponList, getDataResponList } = require('./lib/general/scrape.js')
 let db_respon_list = JSON.parse(fs.readFileSync('./data/list-message.json'))
-const { getRegisteredRandomId, addRegisteredUser, checkRegisteredUser, createSerial } = await import('./lib/general/scrape.js')
-const { casinoSave, setCasino, deleteCasino } = await import('./lib/game/casino.js')
+const { getRegisteredRandomId, addRegisteredUser, checkRegisteredUser, createSerial } = require('./lib/general/scrape.js')
+const { casinoSave, setCasino, deleteCasino } = require('./lib/game/casino.js')
 
 //==========================
 
-const { jadibot, stopjadibot, listjadibot } = await import('./lib/jadibot/clone.js')
-const antispam = (await import('./lib/general/scrape.js')).default
-const afk = (await import('./lib/general/scrape.js')).default
+const { jadibot, stopjadibot, listjadibot } = require('./lib/jadibot/clone.js')
+const antispam = require('./lib/general/scrape.js')
+const afk = require('./lib/general/scrape.js')
 let _afk = JSON.parse(fs.readFileSync('./data/afk.json'))
-const _sewa = (await import('./lib/general/scrape.js')).default
+const _sewa = require('./lib/general/scrape.js')
 let sewa = JSON.parse(fs.readFileSync('./data/sewa.json'))
 
 //==========================
 
-const { keyURLBase64, decodedURL, ephoto, CarbonifyV1, CarbonifyV2, capcutdl, igdown, twiterdl, snapsave, GDriveDl, snapsavev2, mediafireDl, getMimeType, ssweb, tiktokSearchVideo, searchSpotifyTracks, pinterest, uploadToPomf, uploadToCdn, UploadFileUgu, toBase64, toOriginal, obfusc, deobfusc, toGhRaw, toGhOri, toFont, kapital, obfus1, obfus2, autoLevelUp, getprodukDariFile, simpenProduknya, getidProduk, cekProduknye, addprodukzz, delprodukzz, updprodukzz, getprodukdb, simpenSmTr, getSmTr, getTrId, cIdTrnya, saveTrnye, simpenDisc, getDisczz, addDisczz, persenDiskonnya, ngerestokk, bacaData, simpanData, buatPapan, lemparDadu, generateTanggaDanUlar, pindahPosisi, mulaiGame, joinGame, mainGame, hapusGame, cariIdGame, mainGameAuto, hapusGameAuto, getRewards, rapihin, rapihin2, audio2txt, ubahFps, detekFps, hdVideo, speedVideo, toFont2, luminAI } = await import('./lib/general/scrape.js')
-import { search } from 'yt-search'
-const { sticker5 } = await import('./lib/general/sticker.js')
-import trlt from '@vitalets/google-translate-api'
-import { Octokit } from '@octokit/rest'
+const { keyURLBase64, decodedURL, ephoto, CarbonifyV1, CarbonifyV2, capcutdl, igdown, twiterdl, snapsave, GDriveDl, snapsavev2, mediafireDl, getMimeType, ssweb, tiktokSearchVideo, searchSpotifyTracks, pinterest, uploadToPomf, uploadToCdn, UploadFileUgu, toBase64, toOriginal, obfusc, deobfusc, toGhRaw, toGhOri, toFont, kapital, obfus1, obfus2, autoLevelUp, getprodukDariFile, simpenProduknya, getidProduk, cekProduknye, addprodukzz, delprodukzz, updprodukzz, getprodukdb, simpenSmTr, getSmTr, getTrId, cIdTrnya, saveTrnye, simpenDisc, getDisczz, addDisczz, persenDiskonnya, ngerestokk, bacaData, simpanData, buatPapan, lemparDadu, generateTanggaDanUlar, pindahPosisi, mulaiGame, joinGame, mainGame, hapusGame, cariIdGame, mainGameAuto, hapusGameAuto, getRewards, rapihin, rapihin2, audio2txt, ubahFps, detekFps, hdVideo, speedVideo, toFont2, luminAI } = require('./lib/general/scrape.js')
+const { search } = require('yt-search')
+const { sticker5 } = require('./lib/general/sticker.js')
+const trlt = require('@vitalets/google-translate-api')
+const { Octokit } = require('@octokit/rest')
 const octokit = new Octokit({
   auth: global.ghh.token
 })
@@ -116,43 +111,51 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
     global.help = [];
     global.handlers = [];
 
-    const handlersDir = path.join(__dirname, 'plugin');
+    const handlersDir = path.join(process.cwd(), 'plugin');
 
     // Membaca semua file di direktori plugin
-    const files = fs.readdirSync(handlersDir);
-    for (const file of files) {
-      const filePath = path.join(handlersDir, file);
+    if (fs.existsSync(handlersDir)) {
+      const files = fs.readdirSync(handlersDir);
+      for (const file of files) {
+        if (file === 'TEMPLATE.js') continue; // Skip template
+        const filePath = path.join(handlersDir, file);
 
-      // Pastikan file adalah file JavaScript
-      if (fs.statSync(filePath).isFile() && file.endsWith('.js')) {
-        const handlerModule = await import(`file://${filePath}`);
-        const handler = handlerModule.default || handlerModule;
+        // Pastikan file adalah file JavaScript
+        if (fs.statSync(filePath).isFile() && file.endsWith('.js')) {
+          try {
+            const handlerModule = require(filePath);
+            const handler = handlerModule.default || handlerModule;
 
-        // Validasi apakah handler memiliki properti yang diperlukan
-        if (
-          handler &&
-          Array.isArray(handler.command) &&
-          typeof handler.execute === 'function'
-        ) {
-          global.handlers.push(handler);
-          global.help.push(...handler.help || []);
-        } else {
-          console.warn(`Handler in file ${file} does not have a valid structure.`);
+            // Validasi apakah handler memiliki properti yang diperlukan
+            if (
+              handler &&
+              Array.isArray(handler.command) &&
+              typeof handler.execute === 'function'
+            ) {
+              global.handlers.push(handler);
+              global.help.push(...handler.help || []);
+            } else {
+              console.warn(`[PLUGIN] Invalid structure: ${file}`);
+            }
+          } catch (e) {
+            console.error(`[PLUGIN] Error loading ${file}:`, e.message);
+          }
         }
       }
     }
 
     const { type } = m
-    const { parseMention, getRandom, getBuffer, fetchJson, runtime, sleep, isUrl, getTime, formatp, getGroupAdmins, pickRandom, monospace, randomKarakter, randomNomor, toRupiah, toDolar, happymod, FileSize, resize, nebal, totalFitur, smsg } = await import('./lib/general/myfunc.js')
+    const { parseMention, getRandom, getBuffer, fetchJson, runtime, sleep, isUrl, getTime, formatp, getGroupAdmins, pickRandom, monospace, randomKarakter, randomNomor, toRupiah, toDolar, happymod, FileSize, resize, nebal, totalFitur, smsg } = require('./lib/general/myfunc.js')
 
-    var body = m.body
+    var body = m.body || ''
     var budy = m.text
     const bedy = typeof m.text === 'string' ? m.text : '';
-    const prefix = /^[!#.]/.test(body) ? body.match(/^[!#.]/gi) : '.'
+    const prefix = /^[!#.]/.test(body) ? body.match(/^[!#.]/gi)[0] : '.'
     const isCmd = body.startsWith(prefix)
     const isCommand = isCmd ? body.slice(1).trim().split(' ').shift().toLowerCase() : ''
     const isCommand2 = body.replace(/^[!#.]/, '').trim().split(/ +/).shift().toLowerCase()
     const command = prefixx ? isCommand : isCommand2
+
     const pushname = m.pushName || "No Name"
     const allowedGroupId = '120363179758438812@g.us';
     const allowedBotNumber = '6288210545011@s.whatsapp.net';
@@ -258,12 +261,11 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
 
     const contacts = JSON.parse(fs.readFileSync('./data/contacts.json'))
     const isContacts = contacts.includes(sender)
-    if (wibTime < "23:59:59") { var ucapanWaktu = 'Selamat malam' }
-    if (wibTime < "19:00:00") { var ucapanWaktu = 'Selamat malam' }
-    if (wibTime < "18:00:00") { var ucapanWaktu = 'Selamat sore' }
-    if (wibTime < "14:59:59") { var ucapanWaktu = 'Selamat siang' }
-    if (wibTime < "10:00:00") { var ucapanWaktu = 'Selamat pagi' }
-    if (wibTime < "06:00:00") { var ucapanWaktu = 'Selamat pagi' }
+    if (wibTime >= "00:00:00" && wibTime < "06:00:00") { var ucapanWaktu = 'Selamat malam' }
+    else if (wibTime >= "06:00:00" && wibTime < "10:00:00") { var ucapanWaktu = 'Selamat pagi' }
+    else if (wibTime >= "10:00:00" && wibTime < "15:00:00") { var ucapanWaktu = 'Selamat siang' }
+    else if (wibTime >= "15:00:00" && wibTime < "18:00:00") { var ucapanWaktu = 'Selamat sore' }
+    else if (wibTime >= "18:00:00" && wibTime < "24:00:00") { var ucapanWaktu = 'Selamat malam' }
 
     try {
       const currentTimee = Date.now()
@@ -1040,77 +1042,45 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
       })
     }
 
-    // Metode: buttonsMessage (Button muncul di WA Web)
-    async function sendButtonsMessage(chat, teks, buttons, jm) {
+    // Function untuk kirim menu dengan gambar thumbnail
+    async function sendMenuWithImage(chat, teks, jm) {
       try {
-        let btns = buttons.slice(0, 3).map((btn, i) => ({
-          buttonId: btn.id,
-          buttonText: { displayText: btn.display },
-          type: 1
-        }))
-        
-        let msg = generateWAMessageFromContent(chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                deviceListMetadata: {},
-                deviceListMetadataVersion: 2
-              },
-              buttonsMessage: {
-                text: teks,
-                footer: wm,
-                buttons: btns,
-                headerType: 1
-              }
-            }
-          }
+        await aspir.sendMessage(chat, {
+          image: fs.readFileSync('./lib/thumbnail/thumbnail2.jpg'),
+          caption: teks,
+          mentions: [m.sender]
         }, { quoted: jm })
-        
-        await aspir.relayMessage(chat, msg.message, { messageId: msg.key.id })
       } catch (err) {
-        console.log('sendButtonsMessage error:', err)
-        throw err
+        console.log('sendMenuWithImage error:', err)
+        // Fallback ke teks biasa
+        await aspir.sendMessage(chat, { text: teks }, { quoted: jm })
       }
     }
 
-    // Metode: templateMessage (Button muncul di WA Web)  
-    async function sendTemplateButtons(chat, teks, buttons, jm) {
+    // Function untuk kirim menu dengan button (kiuur/baileys)
+    async function sendMenuWithButtons(chat, teks, buttons, jm) {
       try {
-        let templateButtons = buttons.slice(0, 3).map((btn, i) => ({
-          index: i + 1,
-          quickReplyButton: {
-            displayText: btn.display,
-            id: btn.id
-          }
-        }))
-        
-        let msg = generateWAMessageFromContent(chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                deviceListMetadata: {},
-                deviceListMetadataVersion: 2
-              },
-              templateMessage: {
-                hydratedTemplate: {
-                  hydratedContentText: teks,
-                  hydratedFooterText: wm,
-                  hydratedButtons: templateButtons
-                }
-              }
+        await aspir.sendMessage(chat, {
+          interactiveMessage: {
+            header: botname,
+            title: ucapanWaktu,
+            footer: wm,
+            image: { url: global.thumb2 },
+            body: teks,
+            nativeFlowMessage: {
+              buttons: buttons
             }
           }
         }, { quoted: jm })
-        
-        await aspir.relayMessage(chat, msg.message, { messageId: msg.key.id })
       } catch (err) {
-        console.log('sendTemplateButtons error:', err)
-        throw err
+        console.log('sendMenuWithButtons error:', err)
+        // Fallback ke gambar + caption
+        await sendMenuWithImage(chat, teks, jm)
       }
     }
 
-    // Metode: listMessage (List muncul di WA Web)
-    async function sendListButtons(chat, teks, sections, jm) {
+    // Function untuk kirim interactive message dengan thumbnail file
+    async function sendInteractiveMenu(chat, teks, buttons, jm) {
       try {
         let msg = generateWAMessageFromContent(chat, {
           viewOnceMessage: {
@@ -1119,189 +1089,65 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
                 deviceListMetadata: {},
                 deviceListMetadataVersion: 2
               },
-              listMessage: {
-                title: botname,
-                description: teks,
-                buttonText: "📋 Lihat Menu",
-                listType: 1,
-                sections: sections,
-                footerText: wm
-              }
-            }
-          }
-        }, { quoted: jm })
-        
-        await aspir.relayMessage(chat, msg.message, { messageId: msg.key.id })
-      } catch (err) {
-        console.log('sendListButtons error:', err)
-        throw err
-      }
-    }
-
-    // Metode: interactiveMessage dengan Newsletter (hanya "lihat saluran")
-    async function menuButtons(chat, teks, buttons, jm) {
-      try {
-        let limitedButtons = buttons.slice(0, 3)
-        
-        let btns = limitedButtons.map(btn => ({
-          name: "quick_reply",
-          buttonParamsJson: JSON.stringify({
-            display_text: btn.display,
-            id: btn.id
-          })
-        }))
-        
-        // Teknik: Fake newsletter context
-        let msg = generateWAMessageFromContent(chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                deviceListMetadata: {},
-                deviceListMetadataVersion: 2,
-                messageSecret: crypto.randomBytes(32)
-              },
-              interactiveMessage: proto.Message.InteractiveMessage.fromObject({
-                body: proto.Message.InteractiveMessage.Body.fromObject({ text: teks }),
-                footer: proto.Message.InteractiveMessage.Footer.fromObject({ text: wm }),
-                header: proto.Message.InteractiveMessage.Header.fromObject({
-                  title: "",
-                  subtitle: "",
-                  hasMediaAttachment: false
-                }),
-                nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.fromObject({
-                  buttons: btns,
-                  messageParamsJson: ""
-                }),
+              interactiveMessage: proto.Message.InteractiveMessage.create({
                 contextInfo: {
                   mentionedJid: [m.sender],
-                  forwardingScore: 999,
+                  forwardingScore: 999999,
                   isForwarded: true,
                   forwardedNewsletterMessageInfo: {
-                    newsletterJid: "120363208529227766@newsletter",
-                    newsletterName: botname,
-                    serverMessageId: -1
+                    newsletterJid: chjid + "@newsletter",
+                    newsletterName: `Channel ${wm}`,
+                    serverMessageId: 145
+                  },
+                  businessMessageForwardInfo: {
+                    businessOwnerJid: aspir.decodeJid(aspir.user.id)
+                  },
+                  externalAdReply: {
+                    title: `${ucapanWaktu.toUpperCase()}`,
+                    body: `${bulan} ${tahun}`,
+                    thumbnailUrl: global.thumb2,
+                    sourceUrl: '',
+                    mediaType: 1,
+                    renderLargerThumbnail: true
                   }
-                }
+                },
+                body: proto.Message.InteractiveMessage.Body.create({
+                  text: teks
+                }),
+                footer: proto.Message.InteractiveMessage.Footer.create({
+                  text: `By ${wm}`
+                }),
+                header: proto.Message.InteractiveMessage.Header.create({
+                  title: `${global.botname}`,
+                  thumbnailUrl: "",
+                  gifPlayback: true,
+                  subtitle: "",
+                  hasMediaAttachment: true,
+                  ...(await prepareWAMessageMedia({
+                    document: fs.readFileSync('./lib/thumbnail/thumbnail2.jpg'),
+                    mimetype: "image/jpg",
+                    fileLength: 99999999999999,
+                    jpegThumbnail: fs.readFileSync('./lib/thumbnail/thumbnail2.jpg'),
+                    fileName: global.botname,
+                  }, {
+                    upload: aspir.waUploadToServer
+                  }))
+                }),
+                gifPlayback: true,
+                nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+                  buttons: buttons,
+                }),
               })
             }
           }
         }, { quoted: jm })
-        
-        await aspir.relayMessage(chat, msg.message, { messageId: msg.key.id })
+        await aspir.relayMessage(msg.key.remoteJid, msg.message, {
+          messageId: msg.key.id
+        })
       } catch (err) {
-        console.log('menuButtons error:', err)
-        throw err
-      }
-    }
-    
-    // Metode 6: Carousel Button (format baru)
-    async function sendButtonTemplate(chat, teks, buttons, jm) {
-      try {
-        let btns = buttons.slice(0, 3).map(btn => ({
-          name: "quick_reply",
-          buttonParamsJson: JSON.stringify({
-            display_text: btn.display,
-            id: btn.id
-          })
-        }))
-        
-        let msg = generateWAMessageFromContent(chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                deviceListMetadata: {},
-                deviceListMetadataVersion: 2,
-                messageSecret: crypto.randomBytes(32)
-              },
-              interactiveMessage: {
-                body: { text: teks },
-                footer: { text: wm },
-                header: { 
-                  title: botname,
-                  hasMediaAttachment: false 
-                },
-                nativeFlowMessage: {
-                  buttons: btns,
-                  messageParamsJson: ""
-                },
-                contextInfo: {
-                  forwardingScore: 999,
-                  isForwarded: true,
-                  forwardedNewsletterMessageInfo: {
-                    newsletterJid: "120363208529227766@newsletter",
-                    newsletterName: botname,
-                    serverMessageId: -1
-                  }
-                }
-              }
-            }
-          }
-        }, { quoted: jm })
-        
-        await aspir.relayMessage(chat, msg.message, { messageId: msg.key.id })
-      } catch (err) {
-        console.log('sendButtonTemplate error:', err)
-        throw err
-      }
-    }
-    
-    // Metode 7: Copy Code Button (format yang sering work)
-    async function sendListMessage(chat, teks, sections, jm) {
-      try {
-        let btns = [
-          {
-            name: "cta_copy",
-            buttonParamsJson: JSON.stringify({
-              display_text: "📋 Copy Command",
-              copy_code: `${prefix}allmenu`
-            })
-          },
-          {
-            name: "cta_url",
-            buttonParamsJson: JSON.stringify({
-              display_text: "🌐 Website",
-              url: "https://wa.me/" + owner[0]
-            })
-          }
-        ]
-        
-        let msg = generateWAMessageFromContent(chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                deviceListMetadata: {},
-                deviceListMetadataVersion: 2,
-                messageSecret: crypto.randomBytes(32)
-              },
-              interactiveMessage: {
-                body: { text: teks },
-                footer: { text: wm },
-                header: { 
-                  title: botname,
-                  hasMediaAttachment: false 
-                },
-                nativeFlowMessage: {
-                  buttons: btns,
-                  messageParamsJson: ""
-                },
-                contextInfo: {
-                  forwardingScore: 999,
-                  isForwarded: true,
-                  forwardedNewsletterMessageInfo: {
-                    newsletterJid: "120363208529227766@newsletter",
-                    newsletterName: botname,
-                    serverMessageId: -1
-                  }
-                }
-              }
-            }
-          }
-        }, { quoted: jm })
-        
-        await aspir.relayMessage(chat, msg.message, { messageId: msg.key.id })
-      } catch (err) {
-        console.log('sendListMessage error:', err)
-        throw err
+        console.log('sendInteractiveMenu error:', err)
+        // Fallback ke gambar + caption
+        await sendMenuWithImage(chat, teks, jm)
       }
     }
 
@@ -1681,8 +1527,8 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
       }
     }
 
-    const didyoumean = (await import('didyoumean')).default
-    const similarity = (await import('similarity')).default
+    const didyoumean = require('didyoumean')
+    const similarity = require('similarity')
     if (command) {
       let caseNames = getCaseNames()
       function getCaseNames() {
@@ -2498,6 +2344,32 @@ Hasil draw, tidak ada pemenang!`
       }
     }
 
+    // Plugin handler - SEBELUM switch
+    if (isCmd && command) {
+      let pluginFound = false
+      for (const handler of global.handlers) {
+        if (handler.command && handler.command.includes(command)) {
+          pluginFound = true
+          if (handler.owner && !isOwner) { onlyOwn(); break }
+          if (handler.premium && !isPremium) { onlyPrem(); break }
+          if (handler.admin && !isAdmins) { onlyAdmin(); break }
+          if (handler.botAdmin && !isBotAdmins) { onlyBotAdmin(); break }
+          if (!handler.group && m.isGroup) { onlyPrivat(); break }
+          if (!handler.private && !m.isGroup) { onlyGrup(); break }
+          let datahandler = {
+            isCmd, prefix, botNumber, isOwner, isAdmins, isBotAdmins, isPremium, isReseller, isGc, isPc, body, text, args, command, aspir, quoted, chatUpdate
+          }
+          try {
+            await handler.execute(m, datahandler)
+          } catch (e) {
+            console.error('[PLUGIN] Execute error:', e)
+          }
+          break
+        }
+      }
+      if (pluginFound) return // Jika plugin ditemukan, tidak lanjut ke switch
+    }
+
     switch (command) {
 
       // ==========================
@@ -3016,96 +2888,70 @@ Hasil draw, tidak ada pemenang!`
         let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
         let daftarStatus = db.data.users[m.sender]?.daftar ? 'Sudah Terdaftar' : 'Belum Terdaftar';
 
-        let teks = `👋 ${ucapanWaktu}, @${m?.sender?.split('@')[0] || "unknown"}!
-Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
-
-╭─「 *INFORMASI USER* 」
-│ 👤 Nama: ${namaUser}
-│ 📝 Status: ${daftarStatus}
-│ 🎖️ Role: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
-│ 🎫 Limit: ${cekLimit(m.sender)} Limit
-│ 💰 Saldo: Rp. ${toRupiah(cekSaldo(m.sender))}
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+│ 🔖 *Prefix*: Multi Prefix (!, ., #)
+│
+│ ${global.botname} adalah bot multifungsi yang siap membantu kamu!
 ╰────────────
 
 ╭─「 *INFORMASI BOT* 」
 │ 🤖 Bot: ${global.botname}
 │ 👑 Owner: ${global.ownername}
 │ ⏱️ Runtime: ${runtime(process.uptime())}
-│ 🔖 Prefix: Multi Prefix
 │ 📦 Versi: Aspir-v${version}
 │ 💻 Platform: Mac Os
 │ 📊 Total Fitur: ${totalFitur()}
-╰────────────
+╰────────────`;
 
-╭─────「 *LIST MENU* 」─────
-│
-│ 📋 *MAIN MENU*
-│ ${prefix}mainmenu
-│ ${prefix}ownermenu
-│ ${prefix}groupmenu
-│
-│ 🎮 *GAMES & STORE*
-│ ${prefix}gamesmenu
-│ ${prefix}storemenu
-│ ${prefix}menfesmenu
-│
-│ ⚙️ *TOOLS & SERVER*
-│ ${prefix}cpanelmenu
-│ ${prefix}digitalocean
-│ ${prefix}pteromenu
-│
-│ 📥 *DOWNLOAD & SEARCH*
-│ ${prefix}donlodmenu
-│ ${prefix}searchmenu
-│ ${prefix}chataimenu
-│
-│ 🎨 *MEDIA & FUN*
-│ ${prefix}ephotomenu
-│ ${prefix}cecanmenu
-│ ${prefix}coganmenu
-│ ${prefix}toolsmenu
-│ ${prefix}voicemenu
-│ ${prefix}funmenu
-│
-│ 📦 *OTHERS*
-│ ${prefix}islammenu
-│ ${prefix}makermenu
-│ ${prefix}othersmenu
-│ ${prefix}allmenu
-│ ${prefix}nsfwmenu
-│
-╰──────────────────────`;
-
-        // Buttons shortcut
-        let shortcutBtns = [
-          { display: '📋 Main Menu', id: `${prefix}mainmenu` },
-          { display: '📜 All Menu', id: `${prefix}allmenu` },
-          { display: '👑 Owner', id: `${prefix}owner` }
+        // Buttons untuk menu
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Pilih Menu",
+              sections: [
+                {
+                  title: "Menu Utama",
+                  rows: [
+                    { title: "📋 Main Menu", id: `${prefix}mainmenu` },
+                    { title: "👑 Owner Menu", id: `${prefix}ownermenu` },
+                    { title: "👥 Group Menu", id: `${prefix}groupmenu` }
+                  ]
+                },
+                {
+                  title: "Games & Store",
+                  rows: [
+                    { title: "🎮 Games Menu", id: `${prefix}gamesmenu` },
+                    { title: "🛒 Store Menu", id: `${prefix}storemenu` }
+                  ]
+                },
+                {
+                  title: "Others",
+                  rows: [
+                    { title: "📜 All Menu", id: `${prefix}allmenu` },
+                    { title: "🔧 Tools Menu", id: `${prefix}toolsmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
         ]
-        
-        // List sections untuk list message
-        let menuSections = [{
-          title: "📋 Menu Utama",
-          rows: [
-            { title: "Main Menu", rowId: `${prefix}mainmenu`, description: "Menu utama" },
-            { title: "Owner Menu", rowId: `${prefix}ownermenu`, description: "Menu owner" },
-            { title: "Group Menu", rowId: `${prefix}groupmenu`, description: "Menu grup" },
-            { title: "Games Menu", rowId: `${prefix}gamesmenu`, description: "Menu games" },
-            { title: "All Menu", rowId: `${prefix}allmenu`, description: "Semua menu" }
-          ]
-        }]
 
-        // Kirim menu dengan button (work di WA Web)
-        // Fallback ke teks biasa jika gagal
-        try {
-          await sendButtonsMessage(m.chat, teks, shortcutBtns, m)
-        } catch (err) {
-          // Fallback: kirim teks biasa
-          await aspir.sendMessage(m.chat, { 
-            text: teks, 
-            mentions: [m.sender] 
-          }, { quoted: m })
-        }
+        // Kirim menu dengan button
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break;
 
@@ -3120,55 +2966,64 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
           }
         }
         preact()
-        let teks = `乂 ${monospace("INFO  BOT")}
- Nama: ${botname}
- Owner: ${ownername}
- Prefix: Multi Prefix
- Versi: ${version} Offc
- Platform: Chrome (Ubuntu)
-`+ readmore + `
-乂 ${monospace("INFO  USER")}
- Nama: ${db.data.users[m.sender].nama}
- Profil: ${db.data.users[m.sender].daftar ? 'Sudah terdaftar' : 'Belum terdaftar'}
- Status: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
- Saldo: Rp. ${toRupiah(cekSaldo(m.sender))}
- Limit: ${cekLimit(m.sender)} Limit
-`+ readmore + `
-乂 ${monospace("MAIN  MENU")}
- • ${prefix}regis
- • ${prefix}unregis
- • ${prefix}nickname
- • ${prefix}setmenu
- • ${prefix}setallmenu
- • ${prefix}prefix
- • ${prefix}infome
- • ${prefix}infobot
- • ${prefix}channel
- • ${prefix}script
- • ${prefix}credit
- • ${prefix}qris
- • ${prefix}gold
- • ${prefix}saldo
- • ${prefix}limit
- • ${prefix}cekgold
- • ${prefix}ceksaldo
- • ${prefix}ceklimit
- • ${prefix}tfsaldo
- • ${prefix}owner
- • ${prefix}ping
- • ${prefix}runtime
- • ${prefix}payment
- • ${prefix}totalfitur
- • ${prefix}saran
- • ${prefix}ceksaran
- • ${prefix}report
- • ${prefix}reply
- • ${prefix}reports
- • ${prefix}delreports
- • ${prefix}cekreports
- • ${prefix}del
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let daftarStatus = db.data.users[m.sender]?.daftar ? 'Sudah Terdaftar' : 'Belum Terdaftar';
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+│ 🔖 *Prefix*: Multi Prefix (!, ., #)
+│
+│ ${global.botname} adalah bot multifungsi yang siap membantu kamu!
+╰────────────
 
-乂 ${monospace("OWNER  MENU")}
+╭─「 *INFORMASI BOT* 」
+│ 🤖 Bot: ${global.botname}
+│ 👑 Owner: ${global.ownername}
+│ ⏱️ Runtime: ${runtime(process.uptime())}
+│ 📦 Versi: Aspir-v${version}
+│ 💻 Platform: Mac Os
+│ 📊 Total Fitur: ${totalFitur()}
+╰────────────
+
+╭─「 *MAIN MENU* 」
+│ • ${prefix}regis
+│ • ${prefix}unregis
+│ • ${prefix}nickname
+│ • ${prefix}setmenu
+│ • ${prefix}setallmenu
+│ • ${prefix}prefix
+│ • ${prefix}infome
+│ • ${prefix}infobot
+│ • ${prefix}channel
+│ • ${prefix}script
+│ • ${prefix}credit
+│ • ${prefix}qris
+│ • ${prefix}gold
+│ • ${prefix}saldo
+│ • ${prefix}limit
+│ • ${prefix}cekgold
+│ • ${prefix}ceksaldo
+│ • ${prefix}ceklimit
+│ • ${prefix}tfsaldo
+│ • ${prefix}owner
+│ • ${prefix}ping
+│ • ${prefix}runtime
+│ • ${prefix}payment
+│ • ${prefix}totalfitur
+│ • ${prefix}saran
+│ • ${prefix}ceksaran
+│ • ${prefix}report
+│ • ${prefix}reply
+│ • ${prefix}reports
+│ • ${prefix}delreports
+│ • ${prefix}cekreports
+│ • ${prefix}del
+╰────────────
+
+╭─「 *OWNER MENU* 」
  • ${prefix}addcase
  • ${prefix}delcase
  • ${prefix}getcase
@@ -3250,7 +3105,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}read
  • ${prefix}gh
  
-乂 ${monospace("GROUP  MENU")}
+╭─「 *GROUP MENU* 」
  • ${prefix}add
  • ${prefix}kick
  • ${prefix}linkgc
@@ -3284,7 +3139,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}afk
  • ${prefix}liston
  
-乂 ${monospace("GAMES  MENU")}
+╭─「 *GAMES MENU* 」
  • ${prefix}family100
  • ${prefix}suitpvp
  • ${prefix}tictactoe
@@ -3313,7 +3168,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}tebakgame
  • ${prefix}slot
  
-乂 ${monospace("STORE  MENU")}
+╭─「 *STORE MENU* 」
  • ${prefix}tambah
  • ${prefix}kurang
  • ${prefix}kali
@@ -3347,7 +3202,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}batal-beli
  • ${prefix}buysc
  
-乂 ${monospace("MENFES  MENU")}
+╭─「 *MENFES MENU* 」
  • ${prefix}anonymous
  • ${prefix}start
  • ${prefix}mulai
@@ -3361,7 +3216,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}tolakmenfess
  • ${prefix}stopmenfess
  
-乂 ${monospace("CPANEL  MENU")}
+╭─「 *CPANEL MENU* 」
  • ${prefix}listserver
  • ${prefix}delserver
  • ${prefix}listuser
@@ -3387,7 +3242,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}stopsrv
  • ${prefix}restartsrv
  
-乂 ${monospace("DIGITAL  OCEAN")}
+╭─「 *DIGITAL OCEAN* 」
  • ${prefix}sisadroplet
  • ${prefix}deldroplet
  • ${prefix}cekdroplet
@@ -3403,7 +3258,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}rebuild
  • ${prefix}sendvps
  
-乂 ${monospace("NGEPUSH  MENU")}
+╭─「 *NGEPUSH MENU* 」
  • ${prefix}pushkontak
  • ${prefix}pushkontak2
  • ${prefix}pushkontakid
@@ -3416,7 +3271,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}cekidgc
  • ${prefix}listgc
  
-乂 ${monospace("PPOB  INDONESIA")}
+╭─「 *PPOB INDONESIA* 」
  • ${prefix}topup-dana
  • ${prefix}topup-gopay
  • ${prefix}topup-ovo
@@ -3462,7 +3317,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}gopay50k
  • ${prefix}gopay100k
  
-乂 ${monospace("DONLOD  MENU")}
+╭─「 *DONLOD MENU* 」
  • ${prefix}mediafire
  • ${prefix}tiktok
  • ${prefix}facebook
@@ -3476,7 +3331,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}xvideodl
  • ${prefix}xnxxdl
  
-乂 ${monospace("CHATAI  MENU")}
+╭─「 *CHATAI MENU* 」
  • ${prefix}aspirai
  • ${prefix}ai2
  • ${prefix}lum
@@ -3494,7 +3349,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}gptgo
  • ${prefix}blackbox
  
-乂 ${monospace("SEARCH  MENU")}
+╭─「 *SEARCH MENU* 」
  • ${prefix}playstore
  • ${prefix}google
  • ${prefix}gimage
@@ -3523,7 +3378,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}jarak
  • ${prefix}jadwaltv
  
-乂 ${monospace("NSFW  MENU")}
+╭─「 *NSFW MENU* 」
  • ${prefix}nsfw
  • ${prefix}waifu
  • ${prefix}neko
@@ -3567,7 +3422,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}lewdneko
  • ${prefix}cum
  
-乂 ${monospace("EPHOTO  MENU")}
+╭─「 *EPHOTO MENU* 」
  • ${prefix}glitchtext
  • ${prefix}writetext
  • ${prefix}advancedglow
@@ -3599,7 +3454,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}galaxystyle
  • ${prefix}lighteffects
  
-乂 ${monospace("CECAN  MENU")}
+╭─「 *CECAN MENU* 」
  • ${prefix}hijaber
  • ${prefix}jeni
  • ${prefix}jiso
@@ -3614,7 +3469,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}thailand
  • ${prefix}china
  
-乂 ${monospace("COGAN  MENU")}
+╭─「 *COGAN MENU* 」
  • ${prefix}wuyifan
  • ${prefix}suga
  • ${prefix}parkchanyeol
@@ -3634,7 +3489,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}dohkyungsoo
  • ${prefix}baekhyung
  
-乂 ${monospace("TOOLS  MENU")}
+╭─「 *TOOLS MENU* 」
  • ${prefix}tobase64
  • ${prefix}toori
  • ${prefix}enc
@@ -3654,7 +3509,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}get
  • ${prefix}ocr
  
-乂 ${monospace("VOICE  MENU")}
+╭─「 *VOICE MENU* 」
  • ${prefix}bass
  • ${prefix}blown
  • ${prefix}deep
@@ -3676,7 +3531,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}karaoke
  • ${prefix}chipmunk
  
-乂 ${monospace("FUN  MENU")}
+╭─「 *FUN MENU* 」
  • ${prefix}apakah
  • ${prefix}bisakah
  • ${prefix}kapankah
@@ -3688,7 +3543,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}cekhoby
  • ${prefix}cekjodoh
  
-乂 ${monospace("ISLAMIC  MENU")}
+╭─「 *ISLAMIC MENU* 」
  • ${prefix}jadwalsholat
  • ${prefix}asmaulhusna
  • ${prefix}niatsholat
@@ -3698,7 +3553,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}kataislam
  • ${prefix}pantunislam
  
-乂 ${monospace("MAKER  MENU")}
+╭─「 *MAKER MENU* 」
  • ${prefix}txt2img
  • ${prefix}txt2imgv2
  • ${prefix}txt2imgv3
@@ -3710,7 +3565,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}ttp
  • ${prefix}brat
  
-乂 ${monospace("NOKOS MENU")}
+╭─「 *NOKOS MENU* 」
  • ${prefix}cekip
  • ${prefix}buynokos
  • ${prefix}listapk
@@ -3728,7 +3583,7 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}nokos_indosat
  • ${prefix}nokos_smartfren
  
-乂 ${monospace("OTHERS  MENU")}
+╭─「 *OTHERS MENU* 」
  • ${prefix}jadibot
  • ${prefix}stopjadibot
  • ${prefix}listjadibot
@@ -3766,15 +3621,51 @@ Saya adalah *${global.botname}*, siap membantu aktivitas sehari-hari kamu.
  • ${prefix}whatmusic
  • ${prefix}stcrandom
  • ${prefix}kode
- 
-aspir-v${version} Offc version`
-        if (tipeallmenu === 'v1') {
-          listbut(m.chat, teks, m)
-        } else if (tipeallmenu === 'v2') {
-          listbut2(m.chat, teks, m)
-        } else if (tipeallmenu === 'v3') {
-          aspirv(teks)
-        }
+╰────────────`;
+
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Pilih Kategori Menu",
+              sections: [
+                {
+                  title: "Menu Utama",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "📋 Main Menu", id: `${prefix}mainmenu` },
+                    { title: "👑 Owner Menu", id: `${prefix}ownermenu` },
+                    { title: "👥 Group Menu", id: `${prefix}groupmenu` }
+                  ]
+                },
+                {
+                  title: "Games & Store",
+                  rows: [
+                    { title: "🎮 Games Menu", id: `${prefix}gamesmenu` },
+                    { title: "🛒 Store Menu", id: `${prefix}storemenu` }
+                  ]
+                },
+                {
+                  title: "Download & Tools",
+                  rows: [
+                    { title: "📥 Download Menu", id: `${prefix}donlodmenu` },
+                    { title: "🔧 Tools Menu", id: `${prefix}toolsmenu` },
+                    { title: "🔍 Search Menu", id: `${prefix}searchmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -3789,51 +3680,78 @@ aspir-v${version} Offc version`
           }
         }
         preact()
-        let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+╰────────────
 
-乂 ${monospace("MAIN  MENU")}
- • ${prefix}regis
- • ${prefix}unregis
- • ${prefix}nickname
- • ${prefix}setmenu
- • ${prefix}setallmenu
- • ${prefix}prefix
- • ${prefix}infome
- • ${prefix}infobot
- • ${prefix}channel
- • ${prefix}script
- • ${prefix}credit
- • ${prefix}qris
- • ${prefix}gold
- • ${prefix}saldo
- • ${prefix}limit
- • ${prefix}cekgold
- • ${prefix}ceksaldo
- • ${prefix}ceklimit
- • ${prefix}tfsaldo
- • ${prefix}owner
- • ${prefix}ping
- • ${prefix}runtime
- • ${prefix}payment
- • ${prefix}totalfitur
- • ${prefix}saran
- • ${prefix}ceksaran
- • ${prefix}report
- • ${prefix}reply
- • ${prefix}reports
- • ${prefix}delreports
- • ${prefix}cekreports
- • ${prefix}del
- 
-aspir-v${version} Offc version`
+╭─「 *MAIN MENU* 」
+│ • ${prefix}regis
+│ • ${prefix}unregis
+│ • ${prefix}nickname
+│ • ${prefix}setmenu
+│ • ${prefix}setallmenu
+│ • ${prefix}prefix
+│ • ${prefix}infome
+│ • ${prefix}infobot
+│ • ${prefix}channel
+│ • ${prefix}script
+│ • ${prefix}credit
+│ • ${prefix}qris
+│ • ${prefix}gold
+│ • ${prefix}saldo
+│ • ${prefix}limit
+│ • ${prefix}cekgold
+│ • ${prefix}ceksaldo
+│ • ${prefix}ceklimit
+│ • ${prefix}tfsaldo
+│ • ${prefix}owner
+│ • ${prefix}ping
+│ • ${prefix}runtime
+│ • ${prefix}payment
+│ • ${prefix}totalfitur
+│ • ${prefix}saran
+│ • ${prefix}ceksaran
+│ • ${prefix}report
+│ • ${prefix}reply
+│ • ${prefix}reports
+│ • ${prefix}delreports
+│ • ${prefix}cekreports
+│ • ${prefix}del
+╰────────────`;
 
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Menu Lainnya",
+              sections: [
+                {
+                  title: "Navigasi Menu",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "👑 Owner Menu", id: `${prefix}ownermenu` },
+                    { title: "👥 Group Menu", id: `${prefix}groupmenu` },
+                    { title: "📜 All Menu", id: `${prefix}allmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -3848,99 +3766,126 @@ aspir-v${version} Offc version`
           }
         }
         preact()
-        let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+╰────────────
 
-乂 ${monospace("OWNER  MENU")}
- • ${prefix}addcase
- • ${prefix}delcase
- • ${prefix}getcase
- • ${prefix}cekcase
- • ${prefix}listcase
- • ${prefix}addfunc
- • ${prefix}delfunc
- • ${prefix}getfunc
- • ${prefix}cekfunc
- • ${prefix}addlet
- • ${prefix}dellet
- • ${prefix}getlet
- • ${prefix}addconst
- • ${prefix}getdep
- • ${prefix}gantifile
- • ${prefix}sendfitur
- • ${prefix}backup
- • ${prefix}getsession
- • ${prefix}delsession
- • ${prefix}ambilsc
- • ${prefix}sendsc
- • ${prefix}addres
- • ${prefix}delres
- • ${prefix}listres
- • ${prefix}addprem
- • ${prefix}delprem
- • ${prefix}listprem
- • ${prefix}addowner
- • ${prefix}delowner
- • ${prefix}listowner
- • ${prefix}addgold
- • ${prefix}mingold
- • ${prefix}addsaldo
- • ${prefix}minsaldo
- • ${prefix}addlimit
- • ${prefix}minlimit
- • ${prefix}sampah
- • ${prefix}delsampah
- • ${prefix}delsampah2
- • ${prefix}clearsesi
- • ${prefix}getdb
- • ${prefix}getfolder
- • ${prefix}getfile
- • ${prefix}getfile2
- • ${prefix}addfolder
- • ${prefix}addfile
- • ${prefix}delfolder
- • ${prefix}delfile
- • ${prefix}bcgc
- • ${prefix}bcimg
- • ${prefix}bcvid
- • ${prefix}bcsl
- • ${prefix}adduserdb
- • ${prefix}deluserdb
- • ${prefix}block
- • ${prefix}unblock
- • ${prefix}listblock
- • ${prefix}public
- • ${prefix}self
- • ${prefix}restart
- • ${prefix}join
- • ${prefix}setnamabot
- • ${prefix}setbiobot
- • ${prefix}setppbot
- • ${prefix}delppbot
- • ${prefix}autotyping
- • ${prefix}autoread
- • ${prefix}autobio
- • ${prefix}anticall
- • ${prefix}antispam
- • ${prefix}antibot
- • ${prefix}ban
- • ${prefix}unban
- • ${prefix}listban
- • ${prefix}creategc
- • ${prefix}addexc
- • ${prefix}delexc
- • ${prefix}listexc
- • ${prefix}read
- • ${prefix}gh
- 
-aspir-v${version} Offc version`
+╭─「 *OWNER MENU* 」
+│ • ${prefix}addcase
+│ • ${prefix}delcase
+│ • ${prefix}getcase
+│ • ${prefix}cekcase
+│ • ${prefix}listcase
+│ • ${prefix}addfunc
+│ • ${prefix}delfunc
+│ • ${prefix}getfunc
+│ • ${prefix}cekfunc
+│ • ${prefix}addlet
+│ • ${prefix}dellet
+│ • ${prefix}getlet
+│ • ${prefix}addconst
+│ • ${prefix}getdep
+│ • ${prefix}gantifile
+│ • ${prefix}sendfitur
+│ • ${prefix}backup
+│ • ${prefix}getsession
+│ • ${prefix}delsession
+│ • ${prefix}ambilsc
+│ • ${prefix}sendsc
+│ • ${prefix}addres
+│ • ${prefix}delres
+│ • ${prefix}listres
+│ • ${prefix}addprem
+│ • ${prefix}delprem
+│ • ${prefix}listprem
+│ • ${prefix}addowner
+│ • ${prefix}delowner
+│ • ${prefix}listowner
+│ • ${prefix}addgold
+│ • ${prefix}mingold
+│ • ${prefix}addsaldo
+│ • ${prefix}minsaldo
+│ • ${prefix}addlimit
+│ • ${prefix}minlimit
+│ • ${prefix}sampah
+│ • ${prefix}delsampah
+│ • ${prefix}delsampah2
+│ • ${prefix}clearsesi
+│ • ${prefix}getdb
+│ • ${prefix}getfolder
+│ • ${prefix}getfile
+│ • ${prefix}getfile2
+│ • ${prefix}addfolder
+│ • ${prefix}addfile
+│ • ${prefix}delfolder
+│ • ${prefix}delfile
+│ • ${prefix}bcgc
+│ • ${prefix}bcimg
+│ • ${prefix}bcvid
+│ • ${prefix}bcsl
+│ • ${prefix}adduserdb
+│ • ${prefix}deluserdb
+│ • ${prefix}block
+│ • ${prefix}unblock
+│ • ${prefix}listblock
+│ • ${prefix}public
+│ • ${prefix}self
+│ • ${prefix}restart
+│ • ${prefix}join
+│ • ${prefix}setnamabot
+│ • ${prefix}setbiobot
+│ • ${prefix}setppbot
+│ • ${prefix}delppbot
+│ • ${prefix}autotyping
+│ • ${prefix}autoread
+│ • ${prefix}autobio
+│ • ${prefix}anticall
+│ • ${prefix}antispam
+│ • ${prefix}antibot
+│ • ${prefix}ban
+│ • ${prefix}unban
+│ • ${prefix}listban
+│ • ${prefix}creategc
+│ • ${prefix}addexc
+│ • ${prefix}delexc
+│ • ${prefix}listexc
+│ • ${prefix}read
+│ • ${prefix}gh
+╰────────────`;
 
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Menu Lainnya",
+              sections: [
+                {
+                  title: "Navigasi Menu",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "📋 Main Menu", id: `${prefix}mainmenu` },
+                    { title: "👥 Group Menu", id: `${prefix}groupmenu` },
+                    { title: "📜 All Menu", id: `${prefix}allmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -3957,50 +3902,78 @@ aspir-v${version} Offc version`
           }
         }
         preact()
-        let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+╰────────────
 
-乂 ${monospace("GROUP  MENU")}
- • ${prefix}add
- • ${prefix}kick
- • ${prefix}linkgc
- • ${prefix}revoke
- • ${prefix}promote
- • ${prefix}demote
- • ${prefix}open
- • ${prefix}close
- • ${prefix}opentime
- • ${prefix}closetime
- • ${prefix}setsubjek
- • ${prefix}setdesk
- • ${prefix}setppgc
- • ${prefix}delppgc
- • ${prefix}getnamagc
- • ${prefix}getdeskgc
- • ${prefix}getppgc
- • ${prefix}getname
- • ${prefix}getpp
- • ${prefix}infogc
- • ${prefix}topglobal
- • ${prefix}toplocal
- • ${prefix}leavegc
- • ${prefix}quoted
- • ${prefix}antilink
- • ${prefix}antilinkgc
- • ${prefix}hidetag
- • ${prefix}totag
- • ${prefix}del2
- • ${prefix}mute
- • ${prefix}afk
- • ${prefix}liston
- 
-aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+╭─「 *GROUP MENU* 」
+│ • ${prefix}add
+│ • ${prefix}kick
+│ • ${prefix}linkgc
+│ • ${prefix}revoke
+│ • ${prefix}promote
+│ • ${prefix}demote
+│ • ${prefix}open
+│ • ${prefix}close
+│ • ${prefix}opentime
+│ • ${prefix}closetime
+│ • ${prefix}setsubjek
+│ • ${prefix}setdesk
+│ • ${prefix}setppgc
+│ • ${prefix}delppgc
+│ • ${prefix}getnamagc
+│ • ${prefix}getdeskgc
+│ • ${prefix}getppgc
+│ • ${prefix}getname
+│ • ${prefix}getpp
+│ • ${prefix}infogc
+│ • ${prefix}topglobal
+│ • ${prefix}toplocal
+│ • ${prefix}leavegc
+│ • ${prefix}quoted
+│ • ${prefix}antilink
+│ • ${prefix}antilinkgc
+│ • ${prefix}hidetag
+│ • ${prefix}totag
+│ • ${prefix}del2
+│ • ${prefix}mute
+│ • ${prefix}afk
+│ • ${prefix}liston
+╰────────────`;
+
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Menu Lainnya",
+              sections: [
+                {
+                  title: "Navigasi Menu",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "📋 Main Menu", id: `${prefix}mainmenu` },
+                    { title: "👑 Owner Menu", id: `${prefix}ownermenu` },
+                    { title: "📜 All Menu", id: `${prefix}allmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -4017,46 +3990,73 @@ aspir-v${version} Offc version`
           }
         }
         preact()
-        let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+╰────────────
 
-乂 ${monospace("GAMES  MENU")}
- • ${prefix}family100
- • ${prefix}suitpvp
- • ${prefix}tictactoe
- • ${prefix}delttt
- • ${prefix}petakbom
- • ${prefix}delpetakbom
- • ${prefix}casino
- • ${prefix}delcasino
- • ${prefix}werewolf
- • ${prefix}wikwik
- • ${prefix}ngojek
- • ${prefix}tebakgambar
- • ${prefix}tebakkalimat
- • ${prefix}tebakkata
- • ${prefix}tebaklirik
- • ${prefix}tebakanime
- • ${prefix}tebaklagu
- • ${prefix}kuis
- • ${prefix}tebakkimia
- • ${prefix}tebakbendera
- • ${prefix}siapakahaku
- • ${prefix}asahotak
- • ${prefix}susukata
- • ${prefix}caklontong
- • ${prefix}math
- • ${prefix}tebakgame
- • ${prefix}slot
- 
-aspir-v${version} Offc version`
+╭─「 *GAMES MENU* 」
+│ • ${prefix}family100
+│ • ${prefix}suitpvp
+│ • ${prefix}tictactoe
+│ • ${prefix}delttt
+│ • ${prefix}petakbom
+│ • ${prefix}delpetakbom
+│ • ${prefix}casino
+│ • ${prefix}delcasino
+│ • ${prefix}werewolf
+│ • ${prefix}wikwik
+│ • ${prefix}ngojek
+│ • ${prefix}tebakgambar
+│ • ${prefix}tebakkalimat
+│ • ${prefix}tebakkata
+│ • ${prefix}tebaklirik
+│ • ${prefix}tebakanime
+│ • ${prefix}tebaklagu
+│ • ${prefix}kuis
+│ • ${prefix}tebakkimia
+│ • ${prefix}tebakbendera
+│ • ${prefix}siapakahaku
+│ • ${prefix}asahotak
+│ • ${prefix}susukata
+│ • ${prefix}caklontong
+│ • ${prefix}math
+│ • ${prefix}tebakgame
+│ • ${prefix}slot
+╰────────────`;
 
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Menu Lainnya",
+              sections: [
+                {
+                  title: "Navigasi Menu",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "🛒 Store Menu", id: `${prefix}storemenu` },
+                    { title: "🎨 Fun Menu", id: `${prefix}funmenu` },
+                    { title: "📜 All Menu", id: `${prefix}allmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -4071,50 +4071,78 @@ aspir-v${version} Offc version`
           }
         }
         preact()
-        let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+╰────────────
 
-乂 ${monospace("STORE  MENU")}
- • ${prefix}tambah
- • ${prefix}kurang
- • ${prefix}kali
- • ${prefix}bagi
- • ${prefix}buygold
- • ${prefix}buysaldo
- • ${prefix}buy1gb
- • ${prefix}buy2gb
- • ${prefix}buy3gb
- • ${prefix}buy4gb
- • ${prefix}buy5gb
- • ${prefix}list
- • ${prefix}addlist
- • ${prefix}dellist
- • ${prefix}update
- • ${prefix}addsewa
- • ${prefix}delsewa
- • ${prefix}ceksewa
- • ${prefix}listsewa
- • ${prefix}addproduk
- • ${prefix}delproduk
- • ${prefix}updateproduk
- • ${prefix}listproduk
- • ${prefix}diskon
- • ${prefix}restok
- • ${prefix}beliproduk
- • ${prefix}confirm
- • ${prefix}cancel
- • ${prefix}thistory
- • ${prefix}deposit
- • ${prefix}batal-beli
- • ${prefix}buysc
- 
-aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+╭─「 *STORE MENU* 」
+│ • ${prefix}tambah
+│ • ${prefix}kurang
+│ • ${prefix}kali
+│ • ${prefix}bagi
+│ • ${prefix}buygold
+│ • ${prefix}buysaldo
+│ • ${prefix}buy1gb
+│ • ${prefix}buy2gb
+│ • ${prefix}buy3gb
+│ • ${prefix}buy4gb
+│ • ${prefix}buy5gb
+│ • ${prefix}list
+│ • ${prefix}addlist
+│ • ${prefix}dellist
+│ • ${prefix}update
+│ • ${prefix}addsewa
+│ • ${prefix}delsewa
+│ • ${prefix}ceksewa
+│ • ${prefix}listsewa
+│ • ${prefix}addproduk
+│ • ${prefix}delproduk
+│ • ${prefix}updateproduk
+│ • ${prefix}listproduk
+│ • ${prefix}diskon
+│ • ${prefix}restok
+│ • ${prefix}beliproduk
+│ • ${prefix}confirm
+│ • ${prefix}cancel
+│ • ${prefix}thistory
+│ • ${prefix}deposit
+│ • ${prefix}batal-beli
+│ • ${prefix}buysc
+╰────────────`;
+
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Menu Lainnya",
+              sections: [
+                {
+                  title: "Navigasi Menu",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "🎮 Games Menu", id: `${prefix}gamesmenu` },
+                    { title: "🔧 Tools Menu", id: `${prefix}toolsmenu` },
+                    { title: "📜 All Menu", id: `${prefix}allmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -4133,7 +4161,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("MENFES  MENU")}
+╭─「 *MENFES MENU* 」
  • ${prefix}anonymous
  • ${prefix}start
  • ${prefix}mulai
@@ -4148,13 +4176,7 @@ aspir-v${version} Offc version`
  • ${prefix}stopmenfess
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4171,7 +4193,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("CPANEL  MENU")}
+╭─「 *CPANEL MENU* 」
  • ${prefix}listserver
  • ${prefix}delserver
  • ${prefix}listuser
@@ -4198,13 +4220,7 @@ aspir-v${version} Offc version`
  • ${prefix}restartsrv
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4221,7 +4237,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("DIGITAL  OCEAN")}
+╭─「 *DIGITAL OCEAN* 」
  • ${prefix}sisadroplet
  • ${prefix}deldroplet
  • ${prefix}cekdroplet
@@ -4238,13 +4254,7 @@ aspir-v${version} Offc version`
  • ${prefix}sendvps
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4263,7 +4273,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("NGEPUSH  MENU")}
+╭─「 *NGEPUSH MENU* 」
  • ${prefix}pushkontak
  • ${prefix}pushkontak2
  • ${prefix}pushkontakid
@@ -4277,13 +4287,7 @@ aspir-v${version} Offc version`
  • ${prefix}listgc
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4313,13 +4317,7 @@ aspir-v${version} Offc version`
  • ${prefix}cektransaksi 
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4338,7 +4336,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("DONLOD  MENU")}
+╭─「 *DONLOD MENU* 」
  • ${prefix}mediafire
  • ${prefix}tiktok
  • ${prefix}facebook
@@ -4353,13 +4351,7 @@ aspir-v${version} Offc version`
  • ${prefix}xnxxdl
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4378,7 +4370,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("CHATAI  MENU")}
+╭─「 *CHATAI MENU* 」
  • ${prefix}aspirai
  • ${prefix}ai2
  • ${prefix}lum
@@ -4397,13 +4389,7 @@ aspir-v${version} Offc version`
  • ${prefix}blackbox
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4420,7 +4406,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("SEARCH  MENU")}
+╭─「 *SEARCH MENU* 」
  • ${prefix}playstore
  • ${prefix}google
  • ${prefix}gimage
@@ -4450,13 +4436,7 @@ aspir-v${version} Offc version`
  • ${prefix}jadwaltv
 
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4473,7 +4453,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("NSFW  MENU")}
+╭─「 *NSFW MENU* 」
  • ${prefix}nsfw
  • ${prefix}waifu
  • ${prefix}neko
@@ -4518,13 +4498,7 @@ aspir-v${version} Offc version`
  • ${prefix}cum
 
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4541,7 +4515,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("EPHOTO  MENU")}
+╭─「 *EPHOTO MENU* 」
  • ${prefix}glitchtext
  • ${prefix}writetext
  • ${prefix}advancedglow
@@ -4574,13 +4548,7 @@ aspir-v${version} Offc version`
  • ${prefix}lighteffects
 
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4597,7 +4565,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("CECAN  MENU")}
+╭─「 *CECAN MENU* 」
  • ${prefix}hijaber
  • ${prefix}jeni
  • ${prefix}jiso
@@ -4613,13 +4581,7 @@ aspir-v${version} Offc version`
  • ${prefix}china
 
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4636,7 +4598,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("COGAN  MENU")}
+╭─「 *COGAN MENU* 」
  • ${prefix}wuyifan
  • ${prefix}suga
  • ${prefix}parkchanyeol
@@ -4657,13 +4619,7 @@ aspir-v${version} Offc version`
  • ${prefix}baekhyung
 
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4678,36 +4634,64 @@ aspir-v${version} Offc version`
           }
         }
         preact()
-        let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
+        let namaUser = db.data.users[m.sender]?.nama || "Pengguna";
+        let teks = `┌────────────「 *${ucapanWaktu}* 」
+│ 👋 *Halo ${namaUser}!*
+│ 🤖 *Bot*: ${global.botname}
+│ 👑 *Owner*: ${global.ownername}
+│ 🎖️ *Role*: ${isOwner ? 'Owner' : isPremium ? 'Premium' : 'User'}
+│ 🎫 *Limit*: ${cekLimit(m.sender)} Limit
+╰────────────
 
-乂 ${monospace("TOOLS  MENU")}
- • ${prefix}tobase64
- • ${prefix}toori
- • ${prefix}enc
- • ${prefix}enc2
- • ${prefix}noenc
- • ${prefix}toraw
- • ${prefix}togh
- • ${prefix}nuliskanan
- • ${prefix}nuliskiri
- • ${prefix}foliokanan
- • ${prefix}foliokiri
- • ${prefix}beauty
- • ${prefix}flatten
- • ${prefix}cfps
- • ${prefix}setspeed
- • ${prefix}totxt
- • ${prefix}get
- • ${prefix}ocr
- 
-aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+╭─「 *TOOLS MENU* 」
+│ • ${prefix}tobase64
+│ • ${prefix}toori
+│ • ${prefix}enc
+│ • ${prefix}enc2
+│ • ${prefix}noenc
+│ • ${prefix}toraw
+│ • ${prefix}togh
+│ • ${prefix}nuliskanan
+│ • ${prefix}nuliskiri
+│ • ${prefix}foliokanan
+│ • ${prefix}foliokiri
+│ • ${prefix}beauty
+│ • ${prefix}flatten
+│ • ${prefix}cfps
+│ • ${prefix}setspeed
+│ • ${prefix}totxt
+│ • ${prefix}get
+│ • ${prefix}ocr
+╰────────────`;
+
+        let menuBtns = [
+          {
+            name: "single_select",
+            buttonParamsJson: JSON.stringify({
+              title: "📋 Menu Lainnya",
+              sections: [
+                {
+                  title: "Navigasi Menu",
+                  rows: [
+                    { title: "🏠 Menu Utama", id: `${prefix}menu` },
+                    { title: "📥 Download Menu", id: `${prefix}donlodmenu` },
+                    { title: "🔍 Search Menu", id: `${prefix}searchmenu` },
+                    { title: "📜 All Menu", id: `${prefix}allmenu` }
+                  ]
+                }
+              ]
+            })
+          },
+          {
+            name: "cta_url",
+            buttonParamsJson: JSON.stringify({
+              display_text: "👥 Join Group",
+              url: global.sgc,
+              merchant_url: global.sgc
+            })
+          }
+        ]
+        await sendInteractiveMenu(m.chat, teks, menuBtns, m)
       }
         break
 
@@ -4724,7 +4708,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("VOICE  MENU")}
+╭─「 *VOICE MENU* 」
  • ${prefix}bass
  • ${prefix}blown
  • ${prefix}deep
@@ -4747,13 +4731,7 @@ aspir-v${version} Offc version`
  • ${prefix}chipmunk
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4770,7 +4748,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("FUN  MENU")}
+╭─「 *FUN MENU* 」
  • ${prefix}apakah
  • ${prefix}bisakah
  • ${prefix}kapankah
@@ -4783,13 +4761,7 @@ aspir-v${version} Offc version`
  • ${prefix}cekjodoh
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4808,7 +4780,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("ISLAMIC  MENU")}
+╭─「 *ISLAMIC MENU* 」
  • ${prefix}jadwalsholat
  • ${prefix}asmaulhusna
  • ${prefix}niatsholat
@@ -4819,13 +4791,7 @@ aspir-v${version} Offc version`
  • ${prefix}pantunislam
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4842,7 +4808,7 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("MAKER  MENU")}
+╭─「 *MAKER MENU* 」
  • ${prefix}txt2img
  • ${prefix}txt2imgv2
  • ${prefix}txt2imgv3
@@ -4855,13 +4821,7 @@ aspir-v${version} Offc version`
  • ${prefix}brat
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -4879,7 +4839,7 @@ aspir-v${version} Offc version`
         preact();
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("NOKOS MENU")}
+╭─「 *NOKOS MENU* 」
  • ${prefix}cekip
  • ${prefix}buynokos
  • ${prefix}listapk
@@ -4899,13 +4859,7 @@ aspir-v${version} Offc version`
 
 aspir-v${version} Offc version`;
 
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break;
 
@@ -4924,7 +4878,7 @@ aspir-v${version} Offc version`;
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-乂 ${monospace("OTHERS  MENU")}
+╭─「 *OTHERS MENU* 」
  • ${prefix}jadibot
  • ${prefix}stopjadibot
  • ${prefix}listjadibot
@@ -4964,13 +4918,7 @@ aspir-v${version} Offc version`;
  • ${prefix}kode
  
 aspir-v${version} Offc version`
-        if (tipemenu === 'v1') {
-          listbut2(m.chat, teks, m);
-        } else if (tipemenu === 'v2') {
-          listbut(m.chat, teks, m);
-        } else if (tipemenu === 'v3') {
-          aspirv(teks);
-        }
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -5327,7 +5275,7 @@ aspir-v${version} Offc version`
  Total fitur: ${totalFitur()}
  Total error: 2
  Total user: ${Object.values(db.data.users).length} Users`
-        aspirv(teks)
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -5595,7 +5543,16 @@ Limit: ${cekLimit(m.sender)}`)
         const freeMem = os.freemem()
         const usedMem = totalMem - freeMem
         const nou = require("node-os-utils")
-        var tot = await nou.drive.info()
+        var tot = { totalGb: 'N/A', usedGb: 'N/A', usedPercentage: 'N/A', freeGb: 'N/A', freePercentage: 'N/A' }
+        try {
+          if (process.platform === 'win32') {
+            tot = await nou.drive.info('C:')
+          } else {
+            tot = await nou.drive.info('/')
+          }
+        } catch (e) {
+          // Disk info not available
+        }
         const speed = require('performance-now')
         let timestamp = speed()
         let latensi = speed() - timestamp
@@ -8937,7 +8894,7 @@ Anti-link: ${antiLink}
 Anti-linkgc: ${antiLinkgc}
 
 Grup ID: ${groupMetadata.id}`;
-        aspirv(teks)
+        sendMenuWithImage(m.chat, teks, m)
       }
         break
 
@@ -22808,7 +22765,7 @@ ${monospace("CEK  KHODAM")}
               teks += `${i}  •>  ${trlt.languages[i]}\n`
             }
           }
-          aspirv(teks)
+          sendMenuWithImage(m.chat, teks, m)
         } catch (err) {
           m.reply('Terjadi kesalahan')
         }
@@ -23405,24 +23362,6 @@ ${monospace("CEK  KHODAM")}
 
         // AKHIR FITUR MITI
 
-        if (global.help.includes(command)) {
-          for (const handler of global.handlers) {
-            if (handler.command && handler.command.includes(command)) {
-              if (handler.owner && !isOwner) return onlyOwn()
-              if (handler.premium && !isPremium) return onlyPrem()
-              if (handler.group && !m.isGroup) return onlyGrup()
-              if (handler.botAdmin && !isBotAdmins) return onlyBotAdmin()
-              if (handler.admin && !isAdmins) return onlyAdmin()
-              if (handler.private && m.isGroup) return onlyPrivat()
-              let datahandler = {
-                isCmd, prefix, botNumber, isOwner, isAdmins, isBotAdmins, isPremium, isReseller, isGc, isPc, body, text, args, command, aspir, quoted, chatUpdate
-              }
-              await handler(m, datahandler)
-              break
-            }
-          }
-        }
-
         if ((budy) && [`${db.data.users[m.sender].otp}`].includes(budy) && !m.fromMe) {
           if (db.data.users[m.sender].daftar) return m.reply(`Kamu sudah terdaftar!`)
           const srlnye = createSerial(5)
@@ -23487,8 +23426,4 @@ ${monospace("CEK  KHODAM")}
   }
 }
 
-// Note: __filename and require.cache are not available in ESM modules
-// File watching in ESM requires a different approach
-// For now, we'll skip this functionality since it's not compatible with ESM
-
-export default aspir
+module.exports = aspir

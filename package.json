@@ -1,9 +1,9 @@
 {
-  "name": "Vioo",
+  "name": "Aspira",
   "version": "2.7.7",
   "description": "Smart Bot",
   "main": "./lib/run.js",
-  "type": "module",
+  "type": "commonjs",
   "scripts": {
     "start": "node ./lib/run.js",
     "dev": "node ./lib/run.js",
@@ -11,14 +11,14 @@
     "watch": "nodemon ./lib/run.js",
     "postinstall": "node scripts/postinstall.js"
   },
-  "author": "Vioo",
+  "author": "Aspira",
   "license": "MIT",
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@google-cloud/text-to-speech": "^5.6.0",
     "@octokit/rest": "^18.12.0",
     "@vitalets/google-translate-api": "^7.0.0",
-    "@whiskeysockets/baileys": "^7.0.0-rc.9",
+    "@whiskeysockets/baileys": "github:kiuur/baileys",
     "assemblyai": "^4.8.0",
     "awesome-phonenumber": "^2.54.0",
     "axios": "^0.24.0",
@@ -34,7 +34,7 @@
     "fs": "0.0.1-security",
     "human-readable": "^0.2.1",
     "javascript-obfuscator": "^4.1.1",
-    "jimp": "^1.6.0",
+    "jimp": "^0.16.1",
     "js-beautify": "^1.15.1",
     "moment-timezone": "^0.5.34",
     "mongodb": "^6.11.0",
