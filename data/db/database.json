@@ -1,0 +1,86 @@
+{
+  "users": {
+    "6285778216386@s.whatsapp.net": {
+      "daftar": false,
+      "nama": "Alstear",
+      "otp": 5606,
+      "email": "-",
+      "serial": "-",
+      "aspir": false,
+      "banned": false,
+      "lastUnregTime": 1764950191266,
+      "gold": 0,
+      "saldo": 0,
+      "limit": 0,
+      "level": 0,
+      "exp": 0
+    },
+    "6285179657604@s.whatsapp.net": {
+      "daftar": false,
+      "nama": "No Name",
+      "otp": 1820,
+      "email": "-",
+      "serial": "-",
+      "aspir": false,
+      "banned": false,
+      "lastUnregTime": 1764950193093,
+      "gold": 0,
+      "saldo": 0,
+      "limit": 0,
+      "level": 0,
+      "exp": 0
+    },
+    "47893280997551@lid": {
+      "daftar": false,
+      "nama": ".",
+      "otp": 2748,
+      "email": "-",
+      "serial": "-",
+      "aspir": false,
+      "banned": false,
+      "lastUnregTime": 1764950201088,
+      "gold": 0,
+      "saldo": 0,
+      "limit": 0,
+      "level": 0,
+      "exp": 0
+    },
+    "6285715838565@s.whatsapp.net": {
+      "daftar": false,
+      "nama": ".",
+      "otp": 7613,
+      "email": "-",
+      "serial": "-",
+      "aspir": false,
+      "banned": false,
+      "lastUnregTime": 1764950208778,
+      "gold": 0,
+      "saldo": 0,
+      "limit": 0,
+      "level": 0,
+      "exp": 0
+    }
+  },
+  "chats": {
+    "6285778216386@s.whatsapp.net": {
+      "antilink": false,
+      "antilinkgc": false,
+      "mute": false,
+      "nsfw": false
+    },
+    "47893280997551@lid": {
+      "antilink": false,
+      "antilinkgc": false,
+      "mute": false,
+      "nsfw": false
+    },
+    "6285715838565@s.whatsapp.net": {
+      "antilink": false,
+      "antilinkgc": false,
+      "mute": false,
+      "nsfw": false
+    }
+  },
+  "others": {},
+  "settings": {}
+}
