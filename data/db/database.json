@@ -1,34 +1,38 @@
 {
   "users": {
-    "6285179657604@s.whatsapp.net": {
-      "daftar": false,
-      "nama": "No Name",
-      "otp": 1922,
-      "email": "-",
-      "serial": "-",
-      "aspir": false,
-      "banned": false,
-      "lastUnregTime": 1764969686722,
-      "gold": 0,
-      "saldo": 0,
-      "limit": 0,
-      "level": 0,
-      "exp": 0
-    },
     "6285778216386@s.whatsapp.net": {
       "daftar": false,
       "nama": "Alstear",
-      "otp": 1567,
+      "otp": 1128,
       "email": "-",
       "serial": "-",
       "aspir": false,
       "banned": false,
-      "lastUnregTime": 1764969687209,
+      "lastUnregTime": 1765085923599,
       "gold": 0,
       "saldo": 0,
       "limit": 0,
       "level": 0,
-      "exp": 270
+      "exp": 0,
+      "aiName": "Miti",
+      "aiRole": ""
+    },
+    "6285179657604@s.whatsapp.net": {
+      "daftar": false,
+      "nama": "No Name",
+      "otp": 8205,
+      "email": "-",
+      "serial": "-",
+      "aspir": false,
+      "banned": false,
+      "lastUnregTime": 1765085925945,
+      "gold": 0,
+      "saldo": 0,
+      "limit": 0,
+      "level": 0,
+      "exp": 0,
+      "aiName": "Miti",
+      "aiRole": ""
     }
   },
   "chats": {

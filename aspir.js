@@ -51,7 +51,7 @@ let sewa = JSON.parse(fs.readFileSync('./data/sewa.json'))
 
 //==========================
 
-const { keyURLBase64, decodedURL, ephoto, CarbonifyV1, CarbonifyV2, capcutdl, igdown, twiterdl, snapsave, GDriveDl, snapsavev2, mediafireDl, getMimeType, ssweb, tiktokSearchVideo, searchSpotifyTracks, pinterest, uploadToPomf, uploadToCdn, UploadFileUgu, toBase64, toOriginal, obfusc, deobfusc, toGhRaw, toGhOri, toFont, kapital, obfus1, obfus2, autoLevelUp, getprodukDariFile, simpenProduknya, getidProduk, cekProduknye, addprodukzz, delprodukzz, updprodukzz, getprodukdb, simpenSmTr, getSmTr, getTrId, cIdTrnya, saveTrnye, simpenDisc, getDisczz, addDisczz, persenDiskonnya, ngerestokk, bacaData, simpanData, buatPapan, lemparDadu, generateTanggaDanUlar, pindahPosisi, mulaiGame, joinGame, mainGame, hapusGame, cariIdGame, mainGameAuto, hapusGameAuto, getRewards, rapihin, rapihin2, audio2txt, ubahFps, detekFps, hdVideo, speedVideo, toFont2, luminAI } = require('./lib/general/scrape.js')
+const { keyURLBase64, decodedURL, ephoto, CarbonifyV1, CarbonifyV2, capcutdl, igdown, twiterdl, snapsave, GDriveDl, snapsavev2, mediafireDl, getMimeType, ssweb, tiktokSearchVideo, searchSpotifyTracks, pinterest, uploadToPomf, uploadToCdn, UploadFileUgu, toBase64, toOriginal, obfusc, deobfusc, toGhRaw, toGhOri, toFont, kapital, obfus1, obfus2, autoLevelUp, getprodukDariFile, simpenProduknya, getidProduk, cekProduknye, addprodukzz, delprodukzz, updprodukzz, getprodukdb, simpenSmTr, getSmTr, getTrId, cIdTrnya, saveTrnye, simpenDisc, getDisczz, addDisczz, persenDiskonnya, ngerestokk, bacaData, simpanData, buatPapan, lemparDadu, generateTanggaDanUlar, pindahPosisi, mulaiGame, joinGame, mainGame, hapusGame, cariIdGame, mainGameAuto, hapusGameAuto, getRewards, rapihin, rapihin2, audio2txt, ubahFps, detekFps, hdVideo, speedVideo, toFont2, luminAI, getUserContext, updateUserContext, updateRingkasan, incrementMsgCount, detectUserFacts, buildContextString } = require('./lib/general/scrape.js')
 const { search } = require('yt-search')
 const { sticker5 } = require('./lib/general/sticker.js')
 const trlt = require('@vitalets/google-translate-api')
@@ -280,6 +280,8 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
         if (!('serial' in user)) user.serial = '-'
         if (!('banned' in user)) user.banned = false
         if (!('aspir' in user)) user.aspir = false
+        if (!('aiName' in user)) user.aiName = 'Miti'
+        if (!('aiRole' in user)) user.aiRole = ''
         if (!('lastUnregTime' in user)) user.lastUnregTime = currentTimee
         if (!isNumber(user.gold)) user.gold = 0
         if (!isNumber(user.saldo)) user.saldo = 0
@@ -1493,39 +1495,7 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
       }
     }
 
-    if (body && !m.fromMe) {
-      if (db.data.users[m.sender].aspir) {
-        if (froms == botNumber) {
-          try {
-            if (
-              body.startsWith('putar') ||
-              body.startsWith('putarkan') ||
-              body.startsWith('Putar') ||
-              body.startsWith('Putarkan')
-            ) {
-              reply('Oke bentar.. 😉')
-              let searchResults = await search(`${text}`)
-              let video = searchResults.results[0]
-              downloadMp3(video.url)
-            } else {
-              const alll = moment(Date.now()).tz('Asia/Jakarta').locale('id').format('HH:mm, dddd, DD - MM/MMMM, YYYY')
-              const prompt = `sekarang ubah gaya bicara mu agar lebih karakteristik pintar dan ramah, nama kamu adalah aspir yang dibuat oleh Alstear dan jawablah dengan jawaban yang sangat singkat, panggilan kamu adalah aku dan kamu untuk mereka. jawab juga ${alll} hanya untuk orang yang menanyakan tentang waktu, kamu sedang berbicara dengan ${db.data.users[m.sender].nama}, ingat ${db.data.users[m.sender].nama} adalah lawan bicara kamu`
-              const requestData = { content: body, user: m.sender, prompt: prompt }
-              const quoted = m && (m.quoted || m)
-              let response
-              const mimetype = quoted?.mimetype || quoted?.msg?.mimetype
-              if (mimetype && /image/.test(mimetype)) {
-                requestData.imageBuffer = await quoted.download()
-              }
-              response = (await axios.post('https://luminai.my.id/', requestData)).data.result
-              m.reply(response)
-            }
-          } catch (err) {
-            m.reply('Terjadi kesalahan: ' + err)
-          }
-        }
-      }
-    }
+    // Handler autoai lama sudah dipindahkan ke bagian default (Miti Hikari dengan Groq API)
 
     const didyoumean = require('didyoumean')
     const similarity = require('similarity')
@@ -23234,6 +23204,8 @@ ${monospace("CEK  KHODAM")}
           return;
         }
 
+        
+
         // Lanjutkan dengan logika lainnya
         const mention = m.message.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0
           ? m.message.extendedTextMessage.contextInfo.mentionedJid
@@ -23255,6 +23227,12 @@ ${monospace("CEK  KHODAM")}
         }
 
         if (SimiBella && !m.key.fromMe) {
+          // Skip jika text kosong
+          if (!messageText || messageText.trim() === '') return;
+          
+          // Skip jika pesan dari bot sendiri (cek prefix ILSYM)
+          if (m.key.id.startsWith('ILSYM')) return;
+          
           if (/^.*false|disable|(turn)?off|0/i.test(m.text)) return;
           if (m.chat == allowedGroupId) {
             const botNumber = await aspir.decodeJid(aspir.user.id);
@@ -23262,99 +23240,217 @@ ${monospace("CEK  KHODAM")}
           }
 
           if (isIgnoredNameMentioned) return;
-          if (!isGrup && !db.data.users[m.sender].aspir && !isMitiMentioned && !isReplyToBot) return;
-          if (isGrup && !isBotMention && !isMitiMentioned) return;
+          
+          // Get custom AI name for mention detection
+          const userAiName = db.data.users[m.sender]?.aiName || 'Miti';
+          const userAiNameLower = userAiName.toLowerCase();
+          const isCustomNameMentioned = new RegExp(`\\b${userAiNameLower}\\b`, 'i').test(messageText);
+          
+          // Kondisi untuk trigger AI response
+          const shouldRespond = (!isGrup && db.data.users[m.sender].aspir) || 
+                               isMitiMentioned || 
+                               isCustomNameMentioned || 
+                               isBotMention || 
+                               isReplyToBot;
+          
+          if (!shouldRespond) return;
 
-          let name = aspir.getName(m.sender);
+          // Get user context dari MongoDB (dengan cache)
+          const userContext = await getUserContext(m.sender);
+          
+          // Gunakan nama dari context, atau WA name sebagai default
+          let name = userContext.nama || aspir.getName(m.sender);
           const currentTime = new Date().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" });
           const currentDate = new Date().toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" });
 
-          const prompt = `Mulai dari sekarang nama kamu adalah Miti dan nama lengkap kamu adalah Miti Hikari. Kamu adalah sebuah kecerdasan buatan yang dibuat oleh Alstear. Kamu memiliki sifat yang baik, ramah, dan lucu. Bahasa kamu adalah bahasa Indonesia. Ubah gaya bahasa kamu menjadi sangat tidak formal seperti sehari-hari. Nama pengirim adalah ${name}. Waktu saat ini adalah ${currentTime}, tanggal ${currentDate}.`;
-
-          const requestData = { content: messageText, user: m.sender, prompt: prompt };
+          // Build context string dari fakta user
+          const contextInfo = buildContextString(userContext);
+          
+          // Build system prompt dengan instruksi untuk extract nama
+          const customRole = db.data.users[m.sender]?.aiRole || '';
+          let systemPrompt;
+          
+          const nameInstruction = `PENTING: Jika user memberitahu namanya atau minta dipanggil dengan nama tertentu, SELALU gunakan nama tersebut untuk memanggilnya. Nama user saat ini: ${name}.`;
+          
+          if (customRole) {
+            systemPrompt = `Nama kamu adalah ${userAiName}. ${customRole} Bahasa kamu adalah bahasa Indonesia. ${nameInstruction} ${contextInfo} Waktu saat ini adalah ${currentTime}, tanggal ${currentDate}.`;
+          } else {
+            systemPrompt = `Nama kamu adalah ${userAiName}${userAiName === 'Miti' ? ' (nama lengkap: Miti Hikari)' : ''}. Kamu adalah AI yang dibuat oleh Alstear. Sifatmu baik, ramah, dan lucu. Gunakan bahasa Indonesia tidak formal seperti sehari-hari. ${nameInstruction} ${contextInfo} Waktu: ${currentTime}, ${currentDate}.`; 
+          }
 
           try {
-
-            if (/vn|voice note|suara/i.test(messageText)) {
-              const ttsApiUrl = `https://itzpire.com/tools/tts-tiktok?text=${encodeURIComponent("Hai, aku Miti! Apa kabar?")}&id=br_001`;
-              let ttsResponse = await fetch(ttsApiUrl);
-              if (!ttsResponse.ok) return m.reply('Gagal mendapatkan suara.');
-
-              const fs = require('fs');
-              const util = require('util');
-              const audioBuffer = await ttsResponse.buffer();
-              const audioPath = './data/output.mp3';
-
-              await util.promisify(fs.writeFile)(audioPath, audioBuffer);
-              await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: m });
-              fs.unlinkSync(audioPath);
-              return;
+            // ========== DETERMINE INPUT & OUTPUT TYPE ==========
+            const quoted = m.quoted || null;
+            const quotedMime = quoted?.mimetype || quoted?.msg?.mimetype || '';
+            const isUserVoice = m.mimetype && /audio\/(opus|ogg|mpeg)/.test(m.mimetype);
+            const isQuotedVoice = /audio\/(opus|ogg|mpeg)/.test(quotedMime);
+            const voiceKeywords = /\b(vn|voice|suara|balas\s*(pake|pakai)?\s*(vn|voice|suara)|voice\s*note)\b/i;
+            const textKeywords = /\b(text|teks|ketik|tulis|typing|balas\s*(pake|pakai)?\s*(text|teks|ketikan|tulisan)|jawab\s*(pake|pakai)?\s*(text|teks))\b/i;
+            
+            // ========== GET REPLY CONTEXT ==========
+            let replyContext = '';
+            if (quoted && quoted.text) {
+              replyContext = `[User membalas pesan: "${quoted.text.substring(0, 200)}"]\n\n`;
             }
-
-            // Periksa jika pesan quoted berisi audio
-            if (mime && /audio/.test(mime) && /audio\/(opus|ogg)/.test(mime)) {
-              console.log(`Detected audio MIME type: ${mime}`);
-              m.reply("Tunggu sebentar, sedang mengubah audio menjadi teks...");
-
+            
+            // ========== PROCESS USER VOICE INPUT ==========
+            let userMessage = messageText;
+            if (isUserVoice) {
               try {
-                // Unduh file audio
-                const media = await aspir.downloadAndSaveMediaMessage(quoted);
-                if (!media) {
-                  m.reply("Gagal mengunduh file audio.");
-                  return;
+                const media = await aspir.downloadAndSaveMediaMessage(m);
+                if (media) {
+                  // Pakai whisper-node untuk STT (offline)
+                  const whisper = require('whisper-node').default;
+                  const transcript = await whisper(media, {
+                    modelName: 'base',
+                    language: 'id'
+                  });
+                  
+                  if (transcript && transcript.length > 0) {
+                    userMessage = transcript.map(t => t.speech).join(' ');
+                  }
+                  if (fs.existsSync(media)) fs.unlinkSync(media);
                 }
-
-                console.log(`Audio berhasil diunduh: ${media}`);
-
-                // Unggah file audio ke server
-                const url = await uploadToPomf(media);
-                if (!url) {
-                  m.reply("Gagal mengunggah audio ke server.");
-                  fs.unlinkSync(media); // Hapus file lokal jika ada
-                  return;
-                }
-
-                console.log(`Audio berhasil diunggah ke: ${url}`);
-
-                // Transkripsi audio menjadi teks
-                const response = await axios.get(`https://ai.putu.workers.dev/stt?audioUrl=${url}`);
-                const transcribeText = response.data?.response?.text;
-
-                // Hapus file sementara
-                if (fs.existsSync(media)) {
-                  fs.unlinkSync(media);
-                }
-
-                // Cek hasil transkripsi
-                if (transcribeText) {
-                  console.log(`Transcribed text: ${transcribeText}`);
-                  await fallbackToLuminAI(m, name, transcribeText);
-                } else {
-                  m.reply("Gagal menyalin audio menjadi teks. Coba kirim ulang voice note.");
-                }
-              } catch (err) {
-                console.error("Error processing voice note:", err);
-
-                // Hapus file sementara jika ada
-                if (fs.existsSync(media)) {
-                  fs.unlinkSync(media);
-                }
-
-                m.reply("Terjadi kesalahan saat memproses voice note.");
+              } catch (e) {
+                console.error('Error transcribing voice:', e);
               }
-            } else if (mime && /image/.test(mime) && /image\/(jpe?g|png)/.test(mime)) {
-              requestData.imageBuffer = await quoted.download();
+              
+              if (!userMessage || userMessage === messageText) {
+                return m.reply('Maaf, aku tidak bisa mendengar voice note-mu. Coba kirim ulang ya!');
+              }
+            }
+            
+            // ========== DETERMINE RESPONSE TYPE (after transcription) ==========
+            // Check keywords in final userMessage (after voice transcription if any)
+            let wantVoiceResponse = false;
+            if (textKeywords.test(userMessage)) {
+              wantVoiceResponse = false; // User explicitly wants text
+            } else if (voiceKeywords.test(userMessage)) {
+              wantVoiceResponse = true; // User explicitly wants voice
+            } else if (isUserVoice || isQuotedVoice) {
+              wantVoiceResponse = true; // Mirror: voice input = voice output
+            }
+            
+            // ========== PROCESS QUOTED VOICE ==========
+            if (isQuotedVoice && !isUserVoice) {
+              try {
+                const media = await aspir.downloadAndSaveMediaMessage(quoted);
+                if (media) {
+                  // Pakai whisper-node untuk STT (offline)
+                  const whisper = require('whisper-node').default;
+                  const transcript = await whisper(media, {
+                    modelName: 'base',
+                    language: 'id'
+                  });
+                  
+                  if (transcript && transcript.length > 0) {
+                    const text = transcript.map(t => t.speech).join(' ');
+                    replyContext = `[User membalas voice note dengan isi: "${text.substring(0, 200)}"]\n\n`;
+                  }
+                  if (fs.existsSync(media)) fs.unlinkSync(media);
+                }
+              } catch (e) {
+                console.error('Error transcribing quoted voice:', e);
+              }
             }
 
-            response = (await axios.post('https://luminai.my.id', requestData)).data.result;
+            // ========== CALL GROQ API ==========
+            const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${global.groqApiKey}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                model: 'llama-3.1-8b-instant',
+                messages: [
+                  { role: 'system', content: systemPrompt },
+                  { role: 'user', content: replyContext + userMessage }
+                ],
+                max_tokens: 500,
+                temperature: 0.7
+              })
+            });
 
-            // Memeriksa dan menghapus pesan "Thank you for using BLACKBOX.AI..."
-            const unwantedMessage = "Thank you for using BLACKBOX.AI, the best AI Model used by millions of users. You can continue using blackbox on https://www.blackbox.ai for unlimited chat.";
-            if (response.includes(unwantedMessage)) {
-              response = response.replace(unwantedMessage, "").trim();
+            const groqData = await groqResponse.json();
+            response = groqData.choices?.[0]?.message?.content || 'Maaf, aku gagal memproses pesanmu.';
+
+            // ========== SEND RESPONSE (VOICE OR TEXT) ==========
+            if (wantVoiceResponse) {
+              try {
+                const audioPath = `./data/miti_${Date.now()}.wav`;
+                const ttsText = response.substring(0, 500);
+
+                let ttsSuccess = false;
+                try {
+                  // Using node-edge-tts for Indonesian TTS synthesis
+                  const edgeTTS = require('node-edge-tts');
+
+                  // Create a write stream to save the audio file
+                  const writer = fs.createWriteStream(audioPath);
+
+                  // Generate TTS with the correct API
+                  await new Promise((resolve, reject) => {
+                    edgeTTS
+                      .execute(ttsText, { voice: "id-ID-ArdiNeural" }) // Indonesian voice
+                      .pipe(writer);
+
+                    writer.on('finish', resolve);
+                    writer.on('error', reject);
+                  });
+
+                  await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: m });
+                  ttsSuccess = true;
+                } catch (ttsError) {
+                  console.error('Edge TTS failed:', ttsError.message);
+                }
+
+                // Clean up audio file if it exists
+                if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+
+                // Fallback: If TTS failed, just send the text response
+                if (!ttsSuccess) {
+                  m.reply(response);
+                }
+              } catch (e) {
+                console.error('TTS Error:', e);
+                m.reply(response);
+              }
+            } else {
+              m.reply(response);
             }
-
-            m.reply(response);
+            
+            // Background: Extract nama jika user memberitahu nama baru
+            (async () => {
+              try {
+                // Cek apakah pesan mengandung indikasi nama (hemat token)
+                const namaKeywords = /nama|panggil|sebut|aku\s+\w+|gw\s+\w+|gue\s+\w+|saya\s+\w+/i;
+                if (!namaKeywords.test(messageText)) return;
+                
+                const extractResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                  method: 'POST',
+                  headers: {
+                    'Authorization': `Bearer ${global.groqApiKey}`,
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify({
+                    model: 'llama-3.1-8b-instant',
+                    messages: [
+                      { role: 'system', content: 'Ekstrak nama panggilan yang user inginkan dari pesan. Jika user memberitahu namanya atau minta dipanggil dengan nama tertentu, jawab HANYA dengan nama tersebut (1 kata). Jika tidak ada, jawab "NONE".' },
+                      { role: 'user', content: messageText }
+                    ],
+                    max_tokens: 20,
+                    temperature: 0
+                  })
+                });
+                const extractData = await extractResponse.json();
+                const extractedName = extractData.choices?.[0]?.message?.content?.trim() || '';
+                
+                if (extractedName && extractedName !== 'NONE' && extractedName.length >= 2 && extractedName.length <= 20) {
+                  await updateUserContext(m.sender, { nama: extractedName });
+                }
+              } catch (e) { }
+            })();
           } catch (err) {
             console.error("Terjadi kesalahan:", err);
           }
