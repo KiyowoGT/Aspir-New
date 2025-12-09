@@ -23738,7 +23738,7 @@ CATATAN KHUSUS:
 ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${currentDate}.
 
 [MODE: ${isFormalRequest ? 'FORMAL/AKADEMIK' : 'NATURAL WRITING'} - Respons harus profesional dan tidak terdeteksi sebagai tulisan AI]`;
-              console.log(`[MITI MODE] Formal/Natural writing mode activated for: "${messageText.substring(0, 50)}..."`);
+
             } else {
               systemPrompt = `${MITI_PERSONA}
 
@@ -24067,47 +24067,330 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                 music: /\b(buatin|buatkan|bikinin|bikinkan|tolong\s*(buat|bikin)|coba\s*(buat|bikin)).{5,}(musik|lagu|song)|\b(musik|lagu)\s*(tentang|yang|dengan).{5,}/i
               };
 
-              // ========== PAP MITI / FOTO MITI FEATURE ==========
-              const papMitiPattern = /\b(pap|foto|pic|gambar|selfie|wajah)\s*(miti|mitichan|miti\s*chan)\b|\b(miti|mitichan)\s*(pap|foto|pic|gambar|selfie)\b/i;
-
-              if (papMitiPattern.test(userMessage)) {
+              // ========== NATURAL COMMAND DETECTION SYSTEM ==========
+              // ========== FUNGSI GENERATE IMAGE DENGAN 4 API FALLBACK ==========
+              const generateMitiImage = async (prompt) => {
+                let imageBuffer = null;
+                
+                // METHOD 1: TEXT2IMG API
                 try {
-                  preact();
+                  const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/text2img?prompt=${encodeURIComponent(prompt)}`, { timeout: 120000 });
+                  if (res.data?.status && res.data?.result?.download) {
+                    const imgData = await axios.get(res.data.result.download, { responseType: 'arraybuffer', timeout: 60000 });
+                    imageBuffer = Buffer.from(imgData.data);
+                  }
+                } catch (e) {}
+                
+                // METHOD 2: ANIMAGINE API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(prompt)}`, { timeout: 120000 });
+                    if (res.data?.status && res.data?.result?.image?.results) {
+                      const imgData = await axios.get(res.data.result.image.results, { responseType: 'arraybuffer', timeout: 60000 });
+                      imageBuffer = Buffer.from(imgData.data);
+                    }
+                  } catch (e) {}
+                }
+                
+                // METHOD 3: FLUX API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/flux?prompt=${encodeURIComponent(prompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
+                    if (res.data) imageBuffer = Buffer.from(res.data);
+                  } catch (e) {}
+                }
+                
+                // METHOD 4: MAGICSTUDIO API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(prompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
+                    if (res.data) imageBuffer = Buffer.from(res.data);
+                  } catch (e) {}
+                }
+                
+                return imageBuffer;
+              };
 
-                  // Base appearance Miti
-                  const basePrompt = `Miti, beautiful anime girl with long straight purple hair, blunt bangs, purple eyes, soft blush on cheeks, perfect symmetrical face, smooth fair skin, wearing futuristic white-purple cybernetic bodysuit with glowing cyan accents, purple gem on chest, sleek mechanical arms and legs with purple armor plating, form-fitting suit, exposed midriff, high-tech robotic aesthetic, mecha-musume style`;
-
-                  // 7 pose random sesuai personality tsundere
-                  const poses = [
-                    { pose: 'arms crossed, pouting, looking away, hmph expression, tsundere vibe', caption: 'Hmph, bodo ah... 😤' },
-                    { pose: 'blushing hard, hugging herself, looking at viewer with pleading eyes, wanting affection', caption: 'Sayang donggg~ 🥺💕' },
-                    { pose: 'covering face with hands, peeking between fingers, ears red, shy smile', caption: 'I-ih malu tau! 👉👈' },
-                    { pose: 'winking, sticking tongue out a bit, peace sign, playful teasing expression', caption: 'Wleee~ 😜✌️' },
-                    { pose: 'arms open wide, big cute smile, sparkling eyes, wanting hug', caption: 'Hug dulu lahhh~ 🤗💕' },
-                    { pose: 'cheeks puffed, sitting with knees up, looking away annoyed', caption: 'Ih males ah... 😤' },
-                    { pose: 'big bright smile, hands on cheeks, heart effects, very happy', caption: 'Muahhh makasih sayanggg~ 🥰💗' }
+              // Sistem untuk memahami perintah user secara natural tanpa trigger khusus
+              
+              const naturalCommands = {
+                // PAP / Selfie MITI - hanya untuk foto diri MITI
+                pap_miti: {
+                  patterns: [
+                    /\b(pap|selfie)\s*(dong|donk|dunk|mu|kamu|lu|lo)?\s*(miti|mit)?\b/i,
+                    /\b(miti|mit)\s*(pap|selfie)\s*(dong|donk)?\b/i,
+                    /\b(liat|lihat|mau liat|pengen liat|kirimin|kirim)\s*(muka|wajah)\s*(kamu|mu|lu|lo)?\b/i,
+                    /\b(kamu|lu|lo)\s*(kayak|kyk|seperti)\s*(gimana|apa)\b/i,
+                    /\bpap\b(?!\s*(muka|wajah|foto)\s*(dia|doi|pacar|cowo|cewe))/i
+                  ],
+                  action: 'generate_miti_selfie'
+                },
+                // Generate gambar custom - request langsung
+                generate_image_direct: {
+                  patterns: [
+                    /\b(buatin|buatkan|bikinin|bikinkan)\s*(gambar|foto|image)/i,
+                    /\b(gambar(in|kan))\s+.{3,}/i,
+                    /\b(buat|bikin)\s*(gambar|foto)\s+.{3,}/i
+                  ],
+                  action: 'txt2img'
+                },
+                // Pertanyaan kemampuan gambar - tanya dulu
+                ask_image_capability: {
+                  patterns: [
+                    /\b(bisa|bs|bsa)\s*(buat|bikin|gambar|generate)\s*(gambar|foto|image)?\s*.{2,}/i,
+                    /\b(bisa|bs|bsa)\s*(ga|gak|nggak|tidak|ngga)?\s*(buat|bikin)\s*(gambar|foto)/i,
+                    /\b(lu|lo|kamu)\s*(bisa|bs)\s*(buat|bikin)\s*(gambar|foto)/i
+                  ],
+                  action: 'ask_capability'
+                },
+                // Cari informasi
+                search_info: {
+                  patterns: [
+                    /\b(cari(in|kan)?|search|googling|riset)\s*.{5,}/i,
+                    /\b(apa\s*(itu|sih)|siapa\s*(itu|sih)|gimana\s*(cara|caranya))\s*.{3,}/i
+                  ],
+                  action: 'websearch'
+                }
+              };
+              
+              // Cek apakah user minta pap/selfie MITI
+              const isPapRequest = naturalCommands.pap_miti.patterns.some(p => p.test(userMessage));
+              
+              // Cek apakah user minta MITI buatkan gambar custom (langsung)
+              const isDirectImageRequest = naturalCommands.generate_image_direct.patterns.some(p => p.test(userMessage));
+              
+              // Cek apakah user BERTANYA kemampuan buat gambar
+              const isAskImageCapability = naturalCommands.ask_image_capability.patterns.some(p => p.test(userMessage));
+              
+              // Extract deskripsi gambar dari pesan
+              const extractImageDesc = (msg) => {
+                return msg
+                  .replace(/\b(buatin|buatkan|bikinin|bikinkan|gambar(in|kan)?|buat|bikin|tolong|dong|donk|coba|miti|mit|bisa|bs|bsa|ga|gak|nggak|tidak|ngga|lu|lo|kamu)\b/gi, '')
+                  .replace(/\b(gambar|foto|image|picture)\b/gi, '')
+                  .replace(/\?/g, '')
+                  .trim();
+              };
+              
+              // Handler untuk PERTANYAAN kemampuan gambar (bisa buat gambar X ga?)
+              if (isAskImageCapability && !isPapRequest && !isDirectImageRequest) {
+                const imageDesc = extractImageDesc(userMessage);
+                
+                if (imageDesc && imageDesc.length >= 2) {
+                  // Simpan context untuk follow-up
+                  if (!global.mitiImageContext) global.mitiImageContext = {};
+                  global.mitiImageContext[m.sender] = {
+                    desc: imageDesc,
+                    timestamp: Date.now()
+                  };
+                  
+                  const askResponses = [
+                    `Gambar ${imageDesc}? Bisa dong~ Mau aku buatin sekarang? 😊`,
+                    `Oh ${imageDesc}? Bisa banget! Mau dibuatin ga? ✨`,
+                    `${imageDesc} ya? Hmm bisa sih... Jadi mau aku bikinin? 🎨`,
+                    `Aku bisa kok bikin gambar ${imageDesc}~ Mau sekarang? 💕`,
+                    `Bisa! Mau aku buatin gambar ${imageDesc} sekarang ga? 🖌️`
                   ];
-
-                  // Random pilih pose
-                  const randomPose = poses[Math.floor(Math.random() * poses.length)];
-                  const fullPrompt = `${basePrompt}, ${randomPose.pose}, high quality anime style, detailed eyes, by Ross Tran and Artgerm and WLOP, masterpiece, best quality`;
-
-                  console.log(`[PAP MITI] Generating with pose: ${randomPose.pose.substring(0, 50)}...`);
-                  m.reply(`${randomPose.caption}\n\n_Bentar ya, lg dandan dulu..._`);
-
-                  // Generate gambar
-                  const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=512&height=768&nologo=true`;
-                  const imageRes = await axios.get(imageUrl, { responseType: 'arraybuffer', timeout: 60000 });
-
-                  await aspir.sendMessage(m.chat, {
-                    image: Buffer.from(imageRes.data),
-                    caption: `${randomPose.caption}\n\n_Ini nih pap buat kamu~ jangan disebar ya 🥺_`
-                  }, { quoted: m });
-
+                  m.reply(askResponses[Math.floor(Math.random() * askResponses.length)]);
+                  return;
+                } else {
+                  m.reply('Bisa dong! Mau gambar apa? Kasih tau deskripsinya ya~ 🎨');
+                  return;
+                }
+              }
+              
+              // Handler untuk konfirmasi "iya/mau/boleh" setelah ditanya
+              const confirmPatterns = /^(iya|yaa?|yoi|yup|ok(e|ay)?|boleh|mau|gas|sikat|jadi|buat(in|kan)?|bikin(in|kan)?|ya dong|ayo|yuk|gass?|sip|mantap)$/i;
+              if (confirmPatterns.test(userMessage.trim())) {
+                // Cek apakah ada context gambar pending
+                if (global.mitiImageContext?.[m.sender]) {
+                  const ctx = global.mitiImageContext[m.sender];
+                  const contextAge = Date.now() - ctx.timestamp;
+                  
+                  // Context valid jika < 5 menit
+                  if (contextAge < 300000 && ctx.desc) {
+                    try {
+                      const mitiInitialResponses = [
+                        `Okeee, aku buatin gambar "${ctx.desc}" ya~ Tunggu bentar... 🎨`,
+                        `Siap! Lagi aku buat nih~ ✨`,
+                        `Oke oke, sabar ya lagi proses~ 💕`
+                      ];
+                      m.reply(mitiInitialResponses[Math.floor(Math.random() * mitiInitialResponses.length)]);
+                      
+                      const enhancedPrompt = `${ctx.desc}, high quality, detailed, beautiful, masterpiece`;
+                      const imageBuffer = await generateMitiImage(enhancedPrompt);
+                      
+                      // Clear context
+                      delete global.mitiImageContext[m.sender];
+                      
+                      if (imageBuffer) {
+                        const mitiCaptions = [
+                          `Nih gambarnya~ Gimana, bagus kan? 😊✨`,
+                          `Tadaa~ Udah jadi! Semoga suka ya 💕`,
+                          `Done! Ini hasil buatanku~ 🎨`,
+                          `Selesai~ Kalau jelek jangan salahin aku ya 👉👈`
+                        ];
+                        await aspir.sendMessage(m.chat, {
+                          image: imageBuffer,
+                          caption: mitiCaptions[Math.floor(Math.random() * mitiCaptions.length)]
+                        }, { quoted: m });
+                      } else {
+                        m.reply('Aduh gagal bikin gambarnya... Coba lagi nanti ya~ 🥺');
+                      }
+                      return;
+                    } catch (err) {
+                      delete global.mitiImageContext[m.sender];
+                      m.reply('Gagal bikin gambarnya nih... Maaf ya~ 😢');
+                      return;
+                    }
+                  }
+                }
+              }
+              
+              // Handler untuk request gambar LANGSUNG (buatin gambar kucing)
+              if (isDirectImageRequest && !isPapRequest) {
+                try {
+                  const imageDesc = extractImageDesc(userMessage);
+                  
+                  if (!imageDesc || imageDesc.length < 3) {
+                    m.reply('Hmm... gambar apa yang mau kamu buat? Kasih tau dong deskripsinya~ 🤔');
+                    return;
+                  }
+                  
+                  const mitiInitialResponses = [
+                    `Okeee, aku buatin gambar "${imageDesc}" ya~ Tunggu bentar... 🎨`,
+                    `Gambar ${imageDesc}? Sip, lagi aku buat nih~ ✨`,
+                    `Hmm ${imageDesc} ya... Bentar ya, lagi mikir gimana bagusnya~ 🖌️`,
+                    `Oke oke, ${imageDesc} coming up! Sabar ya~ 💕`,
+                    `${imageDesc}? Boleh! Tunggu sebentar ya~ 🎨`
+                  ];
+                  m.reply(mitiInitialResponses[Math.floor(Math.random() * mitiInitialResponses.length)]);
+                  
+                  const enhancedPrompt = `${imageDesc}, high quality, detailed, beautiful, masterpiece`;
+                  const imageBuffer = await generateMitiImage(enhancedPrompt);
+                  
+                  if (imageBuffer) {
+                    const mitiCaptions = [
+                      `Nih gambarnya~ Gimana, bagus kan? 😊✨`,
+                      `Tadaa~ Udah jadi! Semoga suka ya 💕`,
+                      `Done! Ini hasil buatanku~ Jangan lupa bilang makasih 😤`,
+                      `Selesai~ Kalau jelek jangan salahin aku ya 👉👈`,
+                      `Ini dia! Susah lho bikinnya, hargain dong~ 🥺`
+                    ];
+                    await aspir.sendMessage(m.chat, {
+                      image: imageBuffer,
+                      caption: mitiCaptions[Math.floor(Math.random() * mitiCaptions.length)]
+                    }, { quoted: m });
+                  } else {
+                    m.reply('Aduh gagal bikin gambarnya... Coba lagi nanti ya~ 🥺');
+                  }
                   return;
                 } catch (err) {
-                  console.log('[PAP MITI ERROR]', err.message);
-                  m.reply('Ih gagal dandan... coba lagi nanti ya 🥺');
+                  m.reply('Gagal bikin gambarnya nih... Maaf ya~ 😢');
+                  return;
+                }
+              }
+              
+              if (isPapRequest) {
+                try {
+                  // Variasi pose, background, dan ekspresi sesuai personality tsundere
+                  const poseVariations = [
+                    { 
+                      pose: 'making a cute double finger-heart gesture near her cheeks, winking playfully, cheerful expression',
+                      background: 'aesthetic pastel pink and purple gradient background with soft bokeh lights and floating hearts',
+                      caption: 'Nih pap buat kamu... jangan ge-er ya! 😤💕',
+                      initialMsg: 'Ih kamu minta pap... ya udah bentar, lagi dandan dulu~ 💕',
+                      mood: 'playful'
+                    },
+                    { 
+                      pose: 'arms crossed under chest, looking away with a slight pout, tsundere expression, one eye peeking at viewer, blushing',
+                      background: 'cozy bedroom with warm sunset light through window, soft aesthetic vibes, purple and orange tones',
+                      caption: 'Hmph, cuma karena kamu minta... bukan berarti aku suka! 😤',
+                      initialMsg: 'Hah? Mau liat aku? ...ya udah tunggu bentar 😤',
+                      mood: 'tsundere'
+                    },
+                    { 
+                      pose: 'hands clasped together near face, big sparkling eyes, blushing hard, shy hopeful expression, looking up at viewer',
+                      background: 'dreamy cherry blossom garden with petals falling, soft pink lighting, romantic atmosphere',
+                      caption: 'K-kamu... beneran mau liat aku? 🥺👉👈',
+                      initialMsg: 'E-eh? Kamu mau pap aku...? 👉👈',
+                      mood: 'shy'
+                    },
+                    { 
+                      pose: 'peace sign near eye, winking, sticking tongue out slightly, energetic cheerful pose, bright smile',
+                      background: 'vibrant neon city at night with purple and cyan lights, cyberpunk aesthetic, glowing signs',
+                      caption: 'Yeay! Ini buat kamu~ ✌️😜',
+                      initialMsg: 'Okeee tunggu ya, mau foto dulu~! ✨',
+                      mood: 'energetic'
+                    },
+                    { 
+                      pose: 'hugging herself shyly, looking down with deep blush, steam coming from head, extremely embarrassed but happy',
+                      background: 'soft lavender room with fairy lights and plushies, cozy kawaii aesthetic, warm gentle lighting',
+                      caption: 'I-ini memalukan tau... tapi ya sudahlah 👉👈💕',
+                      initialMsg: 'Pap...!? Ugh... fine, tunggu sebentar... 👉👈',
+                      mood: 'embarrassed'
+                    },
+                    { 
+                      pose: 'leaning forward slightly, hands behind back, soft warm smile, gentle loving eyes, head tilted cutely',
+                      background: 'beautiful sunset beach with golden hour lighting, waves sparkling, romantic peaceful scenery',
+                      caption: 'Hehe, gimana? Cantik kan~ 🥰',
+                      initialMsg: 'Mau liat aku? Okee bentar yaa~ 🥰',
+                      mood: 'warm'
+                    },
+                    { 
+                      pose: 'sitting casually on chair, chin resting on hand, half-lidded eyes, slight smirk, relaxed confident pose, legs crossed',
+                      background: 'modern minimalist room with large window, city skyline view at dusk, purple ambient lighting',
+                      caption: 'Lagi santai nih... kangen ya sama aku? 😏💕',
+                      initialMsg: 'Oh mau pap? Hmm... boleh deh 😏',
+                      mood: 'relaxed'
+                    },
+                    {
+                      pose: 'blowing a kiss toward viewer with one hand, one eye closed in a wink, heart shapes floating around, flirty expression',
+                      background: 'aesthetic cafe with soft warm lighting, plants and flowers, cozy date atmosphere',
+                      caption: 'Muah~ cuma buat kamu lho! 😘💗',
+                      initialMsg: 'Pap? Hehe okee, special buat kamu~ 💗',
+                      mood: 'flirty'
+                    },
+                    {
+                      pose: 'stretching arms up cutely, just woke up expression, messy hair, oversized sweater slipping off shoulder, sleepy but cute smile',
+                      background: 'cozy morning bedroom with soft sunlight through curtains, white sheets, warm pastel tones',
+                      caption: 'Baru bangun nih... jangan ketawa ya 😴💕',
+                      initialMsg: 'Hmmh pap...? Aku baru bangun tau... 😴',
+                      mood: 'sleepy'
+                    },
+                    {
+                      pose: 'holding a cup of boba tea with both hands, taking a sip, eyes closed happily, content expression, cheeks puffed slightly',
+                      background: 'cute boba shop interior with pastel colors, aesthetic decorations, soft pink and mint green theme',
+                      caption: 'Lagi minum boba nih hehe~ 🧋✨',
+                      initialMsg: 'Bentar ya lagi minum boba, mau foto dulu~ 🧋',
+                      mood: 'casual'
+                    }
+                  ];
+                  
+                  // Random pilih pose
+                  const selectedPose = poseVariations[Math.floor(Math.random() * poseVariations.length)];
+                  
+                  // HIGH QUALITY REALISTIC MITI PROMPT - Asian Princess Style (Natural Makeup)
+                  const mitiPrompt = `Beautiful young East Asian woman, Korean Japanese features, V-shaped jawline, double eyelids, small nose, thin natural lips, minimal makeup, long straight purple hair with bangs, purple contact lenses, pale white porcelain skin, snow white complexion, futuristic white purple tech bodysuit with cyan LED patterns, ${selectedPose.pose}, ${selectedPose.background}, photorealistic, 8k, DSLR photography`;
+                  
+                  // Negative prompt
+                  const negativePrompt = `anime, cartoon, 3d render, dark skin, tan skin, heavy makeup, thick lips, watermark, text, blurry, deformed`;
+                  
+                  m.reply(selectedPose.initialMsg);
+                  
+                  const imageBuffer = await generateMitiImage(mitiPrompt);
+                  
+                  if (imageBuffer) {
+                    await aspir.sendMessage(m.chat, {
+                      image: imageBuffer,
+                      caption: `${selectedPose.caption}\n\n_Jangan disebar ya, ini cuma buat kamu~ 🥺_`
+                    }, { quoted: m });
+                  } else {
+                    throw new Error('Image generation failed');
+                  }
+                  
+                  return;
+                } catch (err) {
+                  m.reply('Ih gagal dandan... sinyal jelek kali ya. Coba lagi nanti~ 🥺');
                   return;
                 }
               }
@@ -24212,19 +24495,16 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
               if (isContextValid && userTopicContext.awaitingDetails && userTopicContext.pendingAction) {
                 // Auto-fix typo
                 const fixedMessage = autoFixTypo(userMessage);
-                if (fixedMessage !== userMessage) console.log(`[SMART CONTEXT] Typo fixed: "${userMessage}" → "${fixedMessage}"`);
+
 
                 const validationResult = isValidDescription(fixedMessage);
-                console.log(`[SMART CONTEXT] Validation: ${validationResult} for "${fixedMessage}"`);
 
                 if (validationResult === 'cancel') {
                   shouldCancelContext = true;
                   global.topicContext[m.sender] = { ...userTopicContext, awaitingDetails: false, pendingAction: null, timestamp: Date.now() };
-                  console.log(`[SMART CONTEXT] User cancelled, context reset`);
                 } else if (validationResult === 'valid' && !isCapabilityQuestion) {
                   isFollowUp = true;
                   followUpTopic = userTopicContext.pendingAction;
-                  console.log(`[SMART CONTEXT] Detected follow-up for ${followUpTopic}: "${fixedMessage}"`);
                 }
               }
 
@@ -24487,8 +24767,7 @@ JANGAN tambahkan teks lain selain JSON.`;
               // Inject topic context to system prompt
               systemPrompt = systemPrompt.replace(/Waktu: /, `${topicContextInfo}\nWaktu: `);
               
-              console.log(`[SMART CONTEXT] Enhanced analysis: intent=${contextIntent}, topic=${detectedTopic}, flow=${topicAnalysis.flowType}, isNew=${topicAnalysis.isNewTopic}, transition=${topicAnalysis.topicTransition || 'none'}`);
-              console.log(`[SMART CONTEXT] Rule-based analysis: intent=${contextIntent}, topic=${detectedTopic}, capability=${groqDetectedCapability}, hasDesc=${hasSpecificDescription}`);
+
 
               // ========== DETERMINE FINAL ACTION ==========
               let logicCmd = 'chat';
@@ -24498,14 +24777,11 @@ JANGAN tambahkan teks lain selain JSON.`;
               // Prioritas 0: User membatalkan context
               if (shouldCancelContext) {
                 shouldRespondNaturally = true;
-                console.log(`[SMART CONTEXT] Context cancelled, will respond naturally`);
               }
               // Prioritas 1: Follow-up dari context sebelumnya
               else if (isFollowUp && followUpTopic) {
                 logicCmd = followUpTopic;
-                // Gunakan fixedMessage jika tersedia (sudah di-auto-fix typo)
                 logicQuery = userMessage;
-                console.log(`[SMART CONTEXT] Executing follow-up action: ${logicCmd}`);
 
                 // Reset awaiting state
                 global.topicContext[m.sender] = {
@@ -24537,8 +24813,6 @@ JANGAN tambahkan teks lain selain JSON.`;
                   awaitingDetails: true,
                   pendingAction: topicMap[topic] || 'chat'
                 };
-
-                console.log(`[SMART CONTEXT] Capability question detected, awaiting details for: ${topic}`);
               }
               // Prioritas 3: Actual request dengan deskripsi spesifik
               else if ((isActualRequest || hasSpecificDescription) && !isCapabilityQuestion) {
@@ -24590,9 +24864,7 @@ JANGAN tambahkan teks lain selain JSON.`;
                       logicQuery = logicRes.data.result.query || userMessage;
                     }
                   }
-                } catch (logicErr) {
-                  console.log('[MITI LOGIC] API error:', logicErr.message);
-                }
+                } catch (logicErr) {}
               }
               // Prioritas 5: Gunakan hasil Groq analysis
               else if (contextIntent.startsWith('direct_request') || contextIntent.startsWith('need_')) {
@@ -25481,8 +25753,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                 }
 
                 // AUTO-CLEANUP: Reset context jika sudah expired (> 5 menit)
-                if (ctx && contextAge > 300000) { // 5 menit
-                  console.log(`[SMART CONTEXT] Auto-cleaning expired context for ${m.sender.split('@')[0]}`);
+                if (ctx && contextAge > 300000) {
                   global.topicContext[m.sender] = {
                     lastTopic: null,
                     lastIntent: null,
@@ -25550,8 +25821,6 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                   philosophicalWisdom = emotionalWisdom.getEmotionalWisdom(deepEmotion);
                   if (philosophicalWisdom) {
                     emotionalGuidance = emotionalWisdom.buildEmotionalGuidance(deepEmotion, philosophicalWisdom);
-                    console.log(`[MITI EMOTION] Detected: ${deepEmotion} (${emotionCategory})`);
-                    console.log(`[MITI WISDOM] ${philosophicalWisdom.philosopher}: "${philosophicalWisdom.quote.substring(0, 50)}..."`);
                   }
                 }
                 
@@ -25678,14 +25947,6 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                   // Add current message
                   messagesForGroq.push({ role: 'user', content: finalUserMessage });
 
-                  // Log request
-                  console.log(`\n========== [MITI DEBUG] ==========`);
-                  console.log(`[MITI] User: ${pushname} (${m.sender.split('@')[0]})`);
-                  console.log(`[MITI] Message: "${userMessage}"`);
-                  console.log(`[MITI] Emotional State: ${userMemory.emotionalState} (current: ${currentUserEmotion})`);
-                  console.log(`[MITI] System Prompt (first 500 chars): "${enhancedSystemPrompt.substring(0, 500)}..."`);
-                  console.log(`[MITI] Memory messages count: ${recentMessages.length}`);
-
                   const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
                     method: 'POST',
                     headers: {
@@ -25715,31 +25976,32 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                     }
                   }
 
-                  // Log response
-                  console.log(`[MITI RESPONSE] ${groqResult?.substring(0, 150)}${groqResult?.length > 150 ? '...' : ''}\n`);
-
                   if (groqResult) {
                     // Process and send response directly right after receiving from Groq
                     const userText = (userMessage || '').toLowerCase();
 
                     // Deteksi permintaan output dari user
-                    const requestVoice = ['jawab pake suara', 'jawab pakai suara', 'pake voice', 'pakai voice',
+                    const requestVoice = [
+                      'jawab pake suara', 'jawab pakai suara', 'pake voice', 'pakai voice',
                       'jawab voice', 'jawab pake voice', 'kirim suara', 'kirim voice',
-                      'balas pake suara', 'pake suara aja', 'voice aja', 'suara dong', 'bales pake suara'
+                      'balas pake suara', 'pake suara aja', 'voice aja', 'suara dong', 'bales pake suara',
+                      'make vn', 'mke vn', 'pake vn', 'pakai vn', 'kirim vn', 'vn dong', 'vn aja',
+                      'make suara', 'mke suara', 'ngomong dong', 'coba ngomong', 'bicara dong',
+                      'bales vn', 'balas vn', 'minta vn', 'pengen vn', 'mau vn', 'vn in',
+                      'voice dong', 'suara aja', 'pake audio', 'kirim audio', 'audio dong'
                     ].some(kw => userText.includes(kw));
 
-                    const requestText = ['jawab pake teks', 'jawab text', 'pake text', 'kirim teks',
-                      'balas teks', 'text aja', 'teks dong', 'jangan suara', 'jangan voice'
+                    const requestText = [
+                      'jawab pake teks', 'jawab text', 'pake text', 'kirim teks',
+                      'balas teks', 'text aja', 'teks dong', 'jangan suara', 'jangan voice',
+                      'jangan vn', 'text dong', 'ketik aja', 'tulis aja'
                     ].some(kw => userText.includes(kw));
 
                     // Logic utama - gunakan isVoiceNote yang didefinisikan di awal handler
                     let shouldReplyWithVoice = false;
 
                     // isVoiceNote = isAudio (didefinisikan di line 23583)
-                    // isUserVoice digunakan di transcription (line 23709)
                     const userSentVoice = isVoiceNote || isUserVoice || type === 'audioMessage';
-
-                    console.log(`[MITI VOICE CHECK] userSentVoice: ${userSentVoice}, requestVoice: ${requestVoice}, requestText: ${requestText}`);
 
                     if (userSentVoice) {
                       // User kirim suara → default jawab suara, KECUALI minta teks
@@ -25758,8 +26020,6 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                         if (groqResult.length > 500) {
                           voiceText = groqResult.substring(0, 480) + '... lanjut di teks ya!';
                         }
-
-                        console.log(`[MITI VOICE] Converting to speech: "${voiceText.substring(0, 50)}..."`);
 
                         const audioPath = `./data/miti_voice_${Date.now()}.mp3`;
                         const tts = new EdgeTTS(voiceText, 'id-ID-GadisNeural');
@@ -25782,8 +26042,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
 
                         if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
                       } catch (voiceErr) {
-                        console.log('[MITI VOICE ERROR]', voiceErr.message);
-                        m.reply(groqResult); // Fallback ke teks jika gagal
+                        m.reply(groqResult);
                       }
                     } else {
                       m.reply(groqResult); // Direct response to user!
@@ -25793,8 +26052,6 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                     return;
                   }
                 } catch (err) {
-                  console.log(`[MITI ERROR] ${err.message}`);
-                  // If Groq fails, send error message directly
                   m.reply('Maaf, gagal memproses pesanmu.');
                   return;
                 }
