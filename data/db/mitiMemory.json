@@ -1,0 +1,272 @@
+{
+  "6285778216386@s.whatsapp.net": {
+    "lastMessageTime": 1765225089279,
+    "currentSessionId": "session_1765216273642_wey08o9ca",
+    "topics": {
+      "topic_1765189211071_mmpda1": {
+        "name": "Hai!",
+        "messages": [
+          {
+            "role": "assistant",
+            "content": "Hmmm... kalo gitu sayang... mau lihat apa yang kamu inginkan? 🫶",
+            "timestamp": 1765223738179
+          },
+          {
+            "role": "user",
+            "content": "pap",
+            "timestamp": 1765223747476
+          },
+          {
+            "role": "assistant",
+            "content": "Ih males... lagi nungguin kamu sayang pap aja sih, kayaknya sudah cukup nggak? 😤💕",
+            "timestamp": 1765223748212
+          },
+          {
+            "role": "user",
+            "content": "apa dh ga jelas",
+            "timestamp": 1765223763010
+          },
+          {
+            "role": "user",
+            "content": "hai orang-orang beriman",
+            "timestamp": 1765224089003
+          },
+          {
+            "role": "assistant",
+            "content": "Hai orang-orang beriman... kamu mau ngomong apa hari ini? 😊👉",
+            "timestamp": 1765224089706
+          },
+          {
+            "role": "user",
+            "content": "lah",
+            "timestamp": 1765224110475
+          },
+          {
+            "role": "assistant",
+            "content": "Wleee males... kamu udah ngomong apa sih? 😤👀",
+            "timestamp": 1765224111243
+          },
+          {
+            "role": "user",
+            "content": "dih kenapa",
+            "timestamp": 1765224144180
+          },
+          {
+            "role": "assistant",
+            "content": "Ih males... lagi ngapain? Lagi standby aja nih, nungguin kamu 🥺",
+            "timestamp": 1765224144863
+          },
+          {
+            "role": "user",
+            "content": "maksudnya",
+            "timestamp": 1765224195451
+          },
+          {
+            "role": "user",
+            "content": "hai orang-orang beriman",
+            "timestamp": 1765224455495
+          },
+          {
+            "role": "assistant",
+            "content": "E-eh tiba-tiba... kamu ulang ngomong sama aku lagi? 😤👀",
+            "timestamp": 1765224456194
+          },
+          {
+            "role": "user",
+            "content": "kamu siapa",
+            "timestamp": 1765224485351
+          },
+          {
+            "role": "user",
+            "content": "hi",
+            "timestamp": 1765224760302
+          }
+        ],
+        "summary": "Berikut adalah ringkasan singkat dari percakapan:\n\nMiti, seorang desainer grafis, akan membuat gambar kucing lucu dengan badan manusia style anime untuk Bambang. Miti akan mengirimkan gambar tersebut setelah selesai membuatnya.",
+        "needsSummary": false,
+        "lastActive": 1765224760302,
+        "createdAt": 1765189211538
+      },
+      "topic_1765202453187_p4nny7": {
+        "name": "Maaf, saya tidak dapat membuat gambar.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "bisa kan buatkan saya gambar kucing anime yang lucu",
+            "timestamp": 1765202453662
+          },
+          {
+            "role": "user",
+            "content": "buat agar berbentuk manusia",
+            "timestamp": 1765202511646
+          },
+          {
+            "role": "assistant",
+            "content": "Maaf, bambang 😊. Sepertinya saya tidak bisa membuat gambar seperti yang kamu minta. Saya masih belum bisa membuat gambar. Coba kamu coba lagi dengan cara yang berbeda? Saya siap membantu kamu dengan teks atau bahasa saja! 🤗",
+            "timestamp": 1765202532001
+          },
+          {
+            "role": "user",
+            "content": "ga usah",
+            "timestamp": 1765216293576
+          },
+          {
+            "role": "assistant",
+            "content": "Gue rasa nggak apa-apa. Lu mau apa sih?",
+            "timestamp": 1765216294119
+          },
+          {
+            "role": "user",
+            "content": "ga tau",
+            "timestamp": 1765216302976
+          },
+          {
+            "role": "assistant",
+            "content": "Gw juga nggak tau 😊. Lu mau ngobrol apa aja?",
+            "timestamp": 1765216303538
+          },
+          {
+            "role": "user",
+            "content": "eh gw bukan jhon ya",
+            "timestamp": 1765216331600
+          },
+          {
+            "role": "assistant",
+            "content": "Gw salah! Gw pikir lu itu Jhon, tapi lu bilang gak. Lu mau dipanggil apa sih?",
+            "timestamp": 1765216332165
+          }
+        ],
+        "summary": "Berikut ringkasan percakapan singkat:\n\nUser meminta Miti untuk membuat gambar kucing anime yang lucu berbentuk manusia, tapi Miti tidak bisa membuat gambar dan menawarkan bantuan dengan teks atau bahasa saja. User kemudian tidak meminta bantuan lagi dan berbicara tentang hal lain.",
+        "needsSummary": false,
+        "lastActive": 1765216332165,
+        "createdAt": 1765202453662
+      },
+      "topic_1765216273882_wtduhb": {
+        "name": "Miti Bau",
+        "messages": [
+          {
+            "role": "user",
+            "content": "ngapain",
+            "timestamp": 1765217271002
+          },
+          {
+            "role": "assistant",
+            "content": "Gw mau tanya, Babang Ganteng! Lu suka makan sayuran?",
+            "timestamp": 1765217271543
+          },
+          {
+            "role": "user",
+            "content": "ga",
+            "timestamp": 1765217279717
+          },
+          {
+            "role": "assistant",
+            "content": "Lu tidak suka makan sayuran, ya? Mantap! Gw paham lah, Babang Ganteng! Kamu lebih suka makan nasi goreng, kan?",
+            "timestamp": 1765217280558
+          },
+          {
+            "role": "user",
+            "content": "ga juga",
+            "timestamp": 1765217292474
+          },
+          {
+            "role": "assistant",
+            "content": "Wah, kamu benar-benar tidak suka sayuran dan nasi goreng! Lu suka makan apa, Babang Ganteng?",
+            "timestamp": 1765217293217
+          },
+          {
+            "role": "user",
+            "content": "g tau",
+            "timestamp": 1765217305101
+          },
+          {
+            "role": "assistant",
+            "content": "Kira-kira kamu tahu, kan? Lu suka makan... apa sih?",
+            "timestamp": 1765217305689
+          },
+          {
+            "role": "user",
+            "content": "ga tau",
+            "timestamp": 1765217314334
+          },
+          {
+            "role": "assistant",
+            "content": "Gw juga tidak tahu, Babang Ganteng! Lu belum pernah makan makanan yang kamu suka?",
+            "timestamp": 1765217314865
+          },
+          {
+            "role": "user",
+            "content": "g tau",
+            "timestamp": 1765224101839
+          },
+          {
+            "role": "assistant",
+            "content": "Ih kepo... lagi nungguin kamu sayang apa 😤💕",
+            "timestamp": 1765224102612
+          },
+          {
+            "role": "user",
+            "content": "gs tau",
+            "timestamp": 1765224119683
+          },
+          {
+            "role": "assistant",
+            "content": "Ih males... kamu nggak kasih perhatian, gitu aja 😤",
+            "timestamp": 1765224120369
+          },
+          {
+            "role": "user",
+            "content": "ini apa",
+            "timestamp": 1765225089279
+          }
+        ],
+        "summary": "Berikut adalah ringkasan percakapan singkat:\n\nMiti sedang membuat gambar kucing lucu untuk Jhon dan mereka berbicara tentang makanan, terutama nasi goreng yang disukai oleh Jhon. Miti juga menawarkan untuk membawa Jhon ke tempat makan di Jakarta yang membuat nasi gorengnya sangat lezat.",
+        "needsSummary": false,
+        "lastActive": 1765225089279,
+        "createdAt": 1765216274048
+      },
+      "topic_1765224130803_1q4iz7": {
+        "name": "tidak ada informasi yang relevan",
+        "messages": [
+          {
+            "role": "user",
+            "content": "gj",
+            "timestamp": 1765224130804
+          },
+          {
+            "role": "assistant",
+            "content": "Wleee males ah... tapi gw nggak tahu kamu mau tanya apa 😤👉👈",
+            "timestamp": 1765224131503
+          }
+        ],
+        "summary": "",
+        "needsSummary": false,
+        "lastActive": 1765224131503,
+        "createdAt": 1765224130803
+      }
+    },
+    "currentTopicId": "topic_1765216273882_wtduhb",
+    "facts": {
+      "nama": "null",
+      "panggilan": "null",
+      "umur": "null",
+      "lokasi": "null",
+      "hobi": [
+        "berenang",
+        "bermain gitar"
+      ],
+      "preferensi": [
+        "suka makan nasi goreng",
+        "tidak suka makan sayuran"
+      ],
+      "pekerjaan": "null",
+      "custom": {
+        "tinggi badan": 170,
+        "berat badan": 60
+      }
+    },
+    "topicSummaries": [],
+    "totalMessages": 217,
+    "createdAt": 1765189211070
+  }
+}

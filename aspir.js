@@ -52,6 +52,8 @@ let sewa = JSON.parse(fs.readFileSync('./data/sewa.json'))
 //==========================
 
 const { keyURLBase64, decodedURL, ephoto, CarbonifyV1, CarbonifyV2, capcutdl, igdown, twiterdl, snapsave, GDriveDl, snapsavev2, mediafireDl, getMimeType, ssweb, tiktokSearchVideo, searchSpotifyTracks, pinterest, uploadToPomf, uploadToCdn, UploadFileUgu, toBase64, toOriginal, obfusc, deobfusc, toGhRaw, toGhOri, toFont, kapital, obfus1, obfus2, autoLevelUp, getprodukDariFile, simpenProduknya, getidProduk, cekProduknye, addprodukzz, delprodukzz, updprodukzz, getprodukdb, simpenSmTr, getSmTr, getTrId, cIdTrnya, saveTrnye, simpenDisc, getDisczz, addDisczz, persenDiskonnya, ngerestokk, bacaData, simpanData, buatPapan, lemparDadu, generateTanggaDanUlar, pindahPosisi, mulaiGame, joinGame, mainGame, hapusGame, cariIdGame, mainGameAuto, hapusGameAuto, getRewards, rapihin, rapihin2, audio2txt, ubahFps, detekFps, hdVideo, speedVideo, toFont2, luminAI, getUserContext, updateUserContext, updateRingkasan, incrementMsgCount, detectUserFacts, buildContextString } = require('./lib/general/scrape.js')
+const mitiMemory = require('./lib/general/mitiMemory.js')
+const emotionalWisdom = require('./lib/general/emotionalWisdom.js')
 const { search } = require('yt-search')
 const { sticker5 } = require('./lib/general/sticker.js')
 const trlt = require('@vitalets/google-translate-api')
@@ -144,7 +146,8 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
       }
     }
 
-    const { type } = m
+    const type = m.mtype || m.type
+
     const { parseMention, getRandom, getBuffer, fetchJson, runtime, sleep, isUrl, getTime, formatp, getGroupAdmins, pickRandom, monospace, randomKarakter, randomNomor, toRupiah, toDolar, happymod, FileSize, resize, nebal, totalFitur, smsg } = require('./lib/general/myfunc.js')
 
     var body = m.body || ''
@@ -159,7 +162,15 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
     const pushname = m.pushName || "No Name"
     const allowedGroupId = '120363179758438812@g.us';
     const allowedBotNumber = '6288210545011@s.whatsapp.net';
+    // Grup khusus yang hanya boleh diakses oleh bot tertentu
+    const restrictedGroupId = '120363284334949229@g.us';
+    const restrictedBotNumber = '6285763024326@s.whatsapp.net';
     const botNumber = await aspir.decodeJid(aspir.user.id)
+
+    // GLOBAL CHECK: Di grup restricted, hanya bot dengan nomor tertentu yang bisa respon
+    if (m.chat === restrictedGroupId && botNumber !== restrictedBotNumber) {
+      return; // Bot lain tidak bisa merespon di grup ini
+    }
     const bulan = moment.tz('Asia/Jakarta').format('DD/MMMM')
     const tahun = moment.tz('Asia/Jakarta').format('YYYY')
     const tanggal = moment().tz("Asia/Jakarta").format("dddd, d")
@@ -310,11 +321,13 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
         if (!('antilinkgc' in chats)) chats.antilinkgc = false
         if (!('mute' in chats)) chats.mute = false
         if (!('nsfw' in chats)) chats.nsfw = false
+        if (!('antispamwarn' in chats)) chats.antispamwarn = true
       } else global.db.data.chats[m.chat] = {
         antilink: false,
         antilinkgc: false,
         mute: false,
-        nsfw: false
+        nsfw: false,
+        antispamwarn: true
       }
     } catch (err) {
       console.log('')
@@ -390,6 +403,78 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
         return 0
       }
     }
+
+    // ============ WARN SYSTEM ============
+    const warnPath = path.join(__dirname, 'data', 'warn.json')
+    let warnData = {}
+    try {
+      warnData = JSON.parse(fs.readFileSync(warnPath, 'utf8'))
+    } catch (e) {
+      warnData = {}
+    }
+
+    const saveWarnData = () => {
+      fs.writeFileSync(warnPath, JSON.stringify(warnData, null, 2))
+    }
+
+    const addWarn = (groupId, userId) => {
+      if (!warnData[groupId]) warnData[groupId] = {}
+      if (!warnData[groupId][userId]) warnData[groupId][userId] = 0
+      warnData[groupId][userId] += 1
+      saveWarnData()
+      return warnData[groupId][userId]
+    }
+
+    const getWarn = (groupId, userId) => {
+      if (!warnData[groupId]) return 0
+      return warnData[groupId][userId] || 0
+    }
+
+    const resetWarn = (groupId, userId) => {
+      if (warnData[groupId] && warnData[groupId][userId]) {
+        delete warnData[groupId][userId]
+        saveWarnData()
+      }
+    }
+
+    const resetAllWarn = (groupId) => {
+      if (warnData[groupId]) {
+        delete warnData[groupId]
+        saveWarnData()
+      }
+    }
+
+    // Anti-spam tracker per user per group
+    if (!global.spamTracker) global.spamTracker = {}
+    const spamInterval = 3000 // 3 detik
+    const spamLimit = 5 // 5 pesan dalam 3 detik = spam
+
+    const checkSpam = (groupId, userId) => {
+      const now = Date.now()
+      const key = `${groupId}_${userId}`
+
+      if (!global.spamTracker[key]) {
+        global.spamTracker[key] = { count: 1, firstMsg: now }
+        return false
+      }
+
+      const tracker = global.spamTracker[key]
+
+      if (now - tracker.firstMsg > spamInterval) {
+        global.spamTracker[key] = { count: 1, firstMsg: now }
+        return false
+      }
+
+      tracker.count++
+
+      if (tracker.count >= spamLimit) {
+        global.spamTracker[key] = { count: 0, firstMsg: now }
+        return true
+      }
+
+      return false
+    }
+    // ============ END WARN SYSTEM ============
 
     const api = {
       xterm: {
@@ -759,6 +844,31 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
         if (isOwner) return !0
         await aspir.sendMessage(m.chat, { delete: { remoteJid: m.chat, fromMe: false, id: m.key.id, participant: m.key.participant } })
         await aspir.groupParticipantsUpdate(m.chat, [m.sender], 'delete')
+      }
+    }
+
+    // Anti-spam dengan sistem warn (3 warn = kick)
+    if (m.isGroup && db.data.chats[m.chat].antispamwarn) {
+      if (!isAdmins && !isOwner && !m.key.fromMe) {
+        const isSpamming = checkSpam(m.chat, m.sender)
+        if (isSpamming && isBotAdmins) {
+          const currentWarn = addWarn(m.chat, m.sender)
+          const maxWarn = 3
+
+          if (currentWarn >= maxWarn) {
+            await aspir.sendMessage(m.chat, {
+              text: `⚠️ *ANTI-SPAM*\n\n@${m.sender.split('@')[0]} telah mencapai ${maxWarn} warning karena spam!\n\n*Konsekuensi: KICK dari grup*`,
+              mentions: [m.sender]
+            })
+            resetWarn(m.chat, m.sender)
+            await aspir.groupParticipantsUpdate(m.chat, [m.sender], 'remove')
+          } else {
+            await aspir.sendMessage(m.chat, {
+              text: `⚠️ *PERINGATAN SPAM*\n\n@${m.sender.split('@')[0]} terdeteksi spam!\n\n*Warning: ${currentWarn}/${maxWarn}*\n\n_${maxWarn - currentWarn} warning lagi akan di-kick!_`,
+              mentions: [m.sender]
+            })
+          }
+        }
       }
     }
 
@@ -2959,17 +3069,17 @@ Hasil draw, tidak ada pemenang!`
 ╰────────────
 
 ╭─「 *MAIN MENU* 」
-│ • ${prefix}regis
-│ • ${prefix}unregis
-│ • ${prefix}nickname
+│ • ${prefix}regis (daftar, register)
+│ • ${prefix}unregis (unregister)
+│ • ${prefix}nickname (cn)
 │ • ${prefix}setmenu
 │ • ${prefix}setallmenu
 │ • ${prefix}prefix
 │ • ${prefix}infome
 │ • ${prefix}infobot
-│ • ${prefix}channel
-│ • ${prefix}script
-│ • ${prefix}credit
+│ • ${prefix}channel (ch)
+│ • ${prefix}script (sc)
+│ • ${prefix}credit (cr)
 │ • ${prefix}qris
 │ • ${prefix}gold
 │ • ${prefix}saldo
@@ -2977,20 +3087,21 @@ Hasil draw, tidak ada pemenang!`
 │ • ${prefix}cekgold
 │ • ${prefix}ceksaldo
 │ • ${prefix}ceklimit
+│ • ${prefix}cekpoint (point)
 │ • ${prefix}tfsaldo
 │ • ${prefix}owner
-│ • ${prefix}ping
+│ • ${prefix}ping (srvinfo)
 │ • ${prefix}runtime
 │ • ${prefix}payment
-│ • ${prefix}totalfitur
-│ • ${prefix}saran
-│ • ${prefix}ceksaran
-│ • ${prefix}report
-│ • ${prefix}reply
-│ • ${prefix}reports
-│ • ${prefix}delreports
-│ • ${prefix}cekreports
-│ • ${prefix}del
+│ • ${prefix}totalfitur (totalfeature)
+│ • ${prefix}saran (request)
+│ • ${prefix}ceksaran (cekrequest)
+│ • ${prefix}report (lapor)
+│ • ${prefix}reply (balas)
+│ • ${prefix}reports (laporan)
+│ • ${prefix}delreports (hapuslaporan)
+│ • ${prefix}cekreports (ceklaporan)
+│ • ${prefix}del (delete)
 ╰────────────
 
 ╭─「 *OWNER MENU* 」
@@ -2999,33 +3110,38 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}getcase
  • ${prefix}cekcase
  • ${prefix}listcase
- • ${prefix}addfunc
- • ${prefix}delfunc
- • ${prefix}getfunc
- • ${prefix}cekfunc
+ • ${prefix}sendcase (sendfitur)
+ • ${prefix}addfunc (addfunction)
+ • ${prefix}delfunc (delfunction)
+ • ${prefix}getfunc (getfunction)
+ • ${prefix}cekfunc (cekfunction)
  • ${prefix}addlet
  • ${prefix}dellet
  • ${prefix}getlet
  • ${prefix}addconst
- • ${prefix}getdep
- • ${prefix}gantifile
- • ${prefix}sendfitur
+ • ${prefix}getdep (getdepencendies)
+ • ${prefix}gantifile (gf, gfl)
  • ${prefix}backup
- • ${prefix}getsession
- • ${prefix}delsession
+ • ${prefix}getsession (getsesi)
+ • ${prefix}delsession (delsesi)
+ • ${prefix}clearsesi (clearallsesi)
  • ${prefix}ambilsc
  • ${prefix}sendsc
- • ${prefix}addres
- • ${prefix}delres
- • ${prefix}listres
- • ${prefix}addprem
- • ${prefix}delprem
- • ${prefix}listprem
- • ${prefix}addowner
+ • ${prefix}sendfile
+ • ${prefix}move
+ • ${prefix}addres (addreseller)
+ • ${prefix}delres (delreseller)
+ • ${prefix}listres (listreseller)
+ • ${prefix}addprem (addpremium)
+ • ${prefix}delprem (delpremium)
+ • ${prefix}listprem (listpremium)
+ • ${prefix}addowner (delown)
  • ${prefix}delowner
- • ${prefix}listowner
+ • ${prefix}listowner (listown, listcreator)
  • ${prefix}addgold
  • ${prefix}mingold
+ • ${prefix}addpoint
+ • ${prefix}minpoint
  • ${prefix}addsaldo
  • ${prefix}minsaldo
  • ${prefix}addlimit
@@ -3033,7 +3149,6 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}sampah
  • ${prefix}delsampah
  • ${prefix}delsampah2
- • ${prefix}clearsesi
  • ${prefix}getdb
  • ${prefix}getfolder
  • ${prefix}getfile
@@ -3042,19 +3157,19 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}addfile
  • ${prefix}delfolder
  • ${prefix}delfile
- • ${prefix}bcgc
+ • ${prefix}bcgc (bcgrup)
  • ${prefix}bcimg
  • ${prefix}bcvid
  • ${prefix}bcsl
  • ${prefix}adduserdb
  • ${prefix}deluserdb
- • ${prefix}block
- • ${prefix}unblock
- • ${prefix}listblock
- • ${prefix}public
+ • ${prefix}block (blok)
+ • ${prefix}unblock (unblok)
+ • ${prefix}listblock (listblok)
+ • ${prefix}public (publik)
  • ${prefix}self
  • ${prefix}restart
- • ${prefix}join
+ • ${prefix}join (joingc)
  • ${prefix}setnamabot
  • ${prefix}setbiobot
  • ${prefix}setppbot
@@ -3068,12 +3183,12 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}ban
  • ${prefix}unban
  • ${prefix}listban
- • ${prefix}creategc
- • ${prefix}addexc
- • ${prefix}delexc
- • ${prefix}listexc
+ • ${prefix}creategc (creategrup)
+ • ${prefix}addexc (addexcept)
+ • ${prefix}delexc (delexcept)
+ • ${prefix}listexc (listexcept)
  • ${prefix}read
- • ${prefix}gh
+ • ${prefix}gh (db)
  
 ╭─「 *GROUP MENU* 」
  • ${prefix}add
@@ -3082,8 +3197,8 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}revoke
  • ${prefix}promote
  • ${prefix}demote
- • ${prefix}open
- • ${prefix}close
+ • ${prefix}open (buka)
+ • ${prefix}close (tutup)
  • ${prefix}opentime
  • ${prefix}closetime
  • ${prefix}setsubjek
@@ -3095,32 +3210,39 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}getppgc
  • ${prefix}getname
  • ${prefix}getpp
- • ${prefix}infogc
+ • ${prefix}infogc (infogrup)
  • ${prefix}topglobal
  • ${prefix}toplocal
  • ${prefix}leavegc
- • ${prefix}quoted
+ • ${prefix}quoted (q)
  • ${prefix}antilink
  • ${prefix}antilinkgc
- • ${prefix}hidetag
+ • ${prefix}antispamwarn
+ • ${prefix}warn
+ • ${prefix}unwarn
+ • ${prefix}cekwarn
+ • ${prefix}listwarn
+ • ${prefix}resetwarn
+ • ${prefix}hidetag (h)
+ • ${prefix}tagall
  • ${prefix}totag
- • ${prefix}del2
- • ${prefix}mute
+ • ${prefix}del2 (delete2)
+ • ${prefix}mute (banchat)
  • ${prefix}afk
- • ${prefix}liston
+ • ${prefix}liston (listonline)
  
 ╭─「 *GAMES MENU* 」
- • ${prefix}family100
- • ${prefix}suitpvp
- • ${prefix}tictactoe
- • ${prefix}delttt
- • ${prefix}petakbom
+ • ${prefix}family100 (f100)
+ • ${prefix}suitpvp (suit)
+ • ${prefix}tictactoe (ttt, ttc)
+ • ${prefix}delttt (delttc, deltictactoe)
+ • ${prefix}petakbom (tebakbom)
  • ${prefix}delpetakbom
  • ${prefix}casino
  • ${prefix}delcasino
- • ${prefix}werewolf
+ • ${prefix}werewolf (ww, wwpc)
  • ${prefix}wikwik
- • ${prefix}ngojek
+ • ${prefix}ngojek (ojek)
  • ${prefix}tebakgambar
  • ${prefix}tebakkalimat
  • ${prefix}tebakkata
@@ -3132,19 +3254,37 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}tebakbendera
  • ${prefix}siapakahaku
  • ${prefix}asahotak
- • ${prefix}susukata
+ • ${prefix}susunkata
  • ${prefix}caklontong
- • ${prefix}math
+ • ${prefix}math (kuismath)
  • ${prefix}tebakgame
  • ${prefix}slot
+ • ${prefix}nyerah
+ 
+╭─「 *RPG MENU* 」
+ • ${prefix}adventure
+ • ${prefix}joinrpg
+ • ${prefix}leaverpg
+ • ${prefix}inventory
+ • ${prefix}mining
+ • ${prefix}mancing
+ • ${prefix}craft
+ • ${prefix}makan
+ • ${prefix}minum
+ • ${prefix}jual
+ • ${prefix}beli
+ • ${prefix}utangga
+ • ${prefix}join2
+ • ${prefix}lempar
+ • ${prefix}delutg
  
 ╭─「 *STORE MENU* 」
  • ${prefix}tambah
  • ${prefix}kurang
  • ${prefix}kali
  • ${prefix}bagi
- • ${prefix}buygold
- • ${prefix}buysaldo
+ • ${prefix}buygold (topupg)
+ • ${prefix}buysaldo (topups)
  • ${prefix}buy1gb
  • ${prefix}buy2gb
  • ${prefix}buy3gb
@@ -3153,10 +3293,10 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}list
  • ${prefix}addlist
  • ${prefix}dellist
- • ${prefix}update
+ • ${prefix}update (updatelist)
  • ${prefix}addsewa
  • ${prefix}delsewa
- • ${prefix}ceksewa
+ • ${prefix}ceksewa (checksewa)
  • ${prefix}listsewa
  • ${prefix}addproduk
  • ${prefix}delproduk
@@ -3168,23 +3308,28 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}confirm
  • ${prefix}cancel
  • ${prefix}thistory
- • ${prefix}deposit
+ • ${prefix}deposit (depo, isipoint)
+ • ${prefix}cekstatus
+ • ${prefix}dcacel (dbatal)
+ • ${prefix}cairkan
  • ${prefix}batal-beli
  • ${prefix}buysc
+ • ${prefix}done
+ • ${prefix}setprofit
  
 ╭─「 *MENFES MENU* 」
- • ${prefix}anonymous
+ • ${prefix}anonymous (anonymouschat)
  • ${prefix}start
  • ${prefix}mulai
  • ${prefix}leave
  • ${prefix}keluar
- • ${prefix}next
+ • ${prefix}next (skip)
  • ${prefix}lanjut
  • ${prefix}confess
  • ${prefix}menfess
- • ${prefix}balasmenfess
- • ${prefix}tolakmenfess
- • ${prefix}stopmenfess
+ • ${prefix}balasconfess (balasmenfess)
+ • ${prefix}tolakconfess (tolakmenfess)
+ • ${prefix}stopconfess (stopmenfess)
  
 ╭─「 *CPANEL MENU* 」
  • ${prefix}listserver
@@ -3288,65 +3433,55 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}gopay100k
  
 ╭─「 *DONLOD MENU* 」
- • ${prefix}mediafire
- • ${prefix}tiktok
- • ${prefix}facebook
- • ${prefix}instagram
- • ${prefix}twitter
- • ${prefix}capcut
- • ${prefix}gdrive
+ • ${prefix}mediafire (mfdl)
+ • ${prefix}tiktok (tt, ttdl)
+ • ${prefix}facebook (fb, fbdl)
+ • ${prefix}instagram (ig, igdl)
+ • ${prefix}twitter (twdl)
+ • ${prefix}capcut (ccdl)
+ • ${prefix}spotify
+ • ${prefix}gdrive (gddl)
  • ${prefix}tinyurl
- • ${prefix}gitclone
+ • ${prefix}gitclone (git)
  • ${prefix}happymod
- • ${prefix}xvideodl
- • ${prefix}xnxxdl
+ • ${prefix}xvideodl (xvidl)
+ • ${prefix}xnxxdl (xnxdl)
  
 ╭─「 *CHATAI MENU* 」
- • ${prefix}aspirai
- • ${prefix}ai2
- • ${prefix}lum
- • ${prefix}thomas
- • ${prefix}adam
- • ${prefix}boy
- • ${prefix}simi
+ • ${prefix}aspirai (ai, chatgpt)
+ • ${prefix}aspirai2 (ai2, chatgpt2)
+ • ${prefix}thomas (ai3, tomas)
+ • ${prefix}adam (ai4, dam)
+ • ${prefix}simi (simisimi)
  • ${prefix}luminai
- • ${prefix}min
- • ${prefix}gpt
- • ${prefix}aspir
- • ${prefix}bochi
- • ${prefix}lora
- • ${prefix}bowo
+ • ${prefix}gem
+ • ${prefix}gpt (gptpro)
+ • ${prefix}aspira
  • ${prefix}gptgo
- • ${prefix}blackbox
+ • ${prefix}meta (meta-ai, zenith)
+ • ${prefix}csong
  
 ╭─「 *SEARCH MENU* 」
- • ${prefix}playstore
+ • ${prefix}playstore (pstore)
  • ${prefix}google
  • ${prefix}gimage
- • ${prefix}ytsearch
+ • ${prefix}ytsearch (yts)
  • ${prefix}play
  • ${prefix}video
- • ${prefix}audio
+ • ${prefix}audio (ytaudio)
  • ${prefix}ytmp4
  • ${prefix}ytmp3
- • ${prefix}ttsearch
+ • ${prefix}ttsearch (tiktoksearch)
  • ${prefix}ttget
- • ${prefix}spotifys
- • ${prefix}pin
+ • ${prefix}spotifys (spotifysearch)
+ • ${prefix}pin (pinterest)
  • ${prefix}news
  • ${prefix}wiki
- • ${prefix}npms
- • ${prefix}lirik
- • ${prefix}xvideos
- • ${prefix}xnxxs
- • ${prefix}resep
- • ${prefix}bacaresep
- • ${prefix}infocuaca
- • ${prefix}infogempa
- • ${prefix}kalender
- • ${prefix}ppcouple
- • ${prefix}jarak
- • ${prefix}jadwaltv
+ • ${prefix}npms (npmsearch)
+ • ${prefix}kodepos
+ • ${prefix}xvideos (xvidsearch)
+ • ${prefix}xnxxs (xnxxsearch)
+ • ${prefix}infogempa (gempa)
  
 ╭─「 *NSFW MENU* 」
  • ${prefix}nsfw
@@ -3460,13 +3595,13 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}baekhyung
  
 ╭─「 *TOOLS MENU* 」
- • ${prefix}tobase64
- • ${prefix}toori
- • ${prefix}enc
- • ${prefix}enc2
- • ${prefix}noenc
- • ${prefix}toraw
- • ${prefix}togh
+ • ${prefix}tobase64 (to64)
+ • ${prefix}toori (toutf)
+ • ${prefix}enc (encrypt, obfus, obfuscate)
+ • ${prefix}enc2 (encrypt2, obfus2, obfuscate2)
+ • ${prefix}noenc (decrypt, deobfus)
+ • ${prefix}toraw (rawgh, raw)
+ • ${prefix}togh (togithub)
  • ${prefix}nuliskanan
  • ${prefix}nuliskiri
  • ${prefix}foliokanan
@@ -3478,6 +3613,11 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}totxt
  • ${prefix}get
  • ${prefix}ocr
+ • ${prefix}qc
+ • ${prefix}qccolor (qcstick)
+ • ${prefix}qckode (kodeqc)
+ • ${prefix}daimg
+ • ${prefix}password (pw, pass, kode)
  
 ╭─「 *VOICE MENU* 」
  • ${prefix}bass
@@ -3509,30 +3649,29 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}cekcantik
  • ${prefix}cekgay
  • ${prefix}ceklesbi
- • ${prefix}ceksifat
- • ${prefix}cekhoby
- • ${prefix}cekjodoh
+ • ${prefix}ceksifat (sifat)
+ • ${prefix}cekhoby (cekhobi, cekhobby)
+ • ${prefix}cekjodoh (jodoh)
  
 ╭─「 *ISLAMIC MENU* 」
  • ${prefix}jadwalsholat
  • ${prefix}asmaulhusna
  • ${prefix}niatsholat
  • ${prefix}surah
- • ${prefix}berdoa
- • ${prefix}gislam
- • ${prefix}kataislam
- • ${prefix}pantunislam
+ • ${prefix}berdoa (doa)
+ 
+╭─「 *AI MENU* 」
+ • ${prefix}txt2img
+ • ${prefix}img2img
+ • ${prefix}txt2vid
+ • ${prefix}txt2music
+ • ${prefix}tts
+ • ${prefix}search
+ • ${prefix}felo (riset)
+ • ${prefix}code (coding)
  
 ╭─「 *MAKER MENU* 」
- • ${prefix}txt2img
- • ${prefix}txt2imgv2
- • ${prefix}txt2imgv3
- • ${prefix}txt2imgv4
- • ${prefix}txt2imgv5
- • ${prefix}txt2imgv6
  • ${prefix}emojimix
- • ${prefix}attp
- • ${prefix}ttp
  • ${prefix}brat
  
 ╭─「 *NOKOS MENU* 」
@@ -3559,38 +3698,37 @@ Hasil draw, tidak ada pemenang!`
  • ${prefix}listjadibot
  • ${prefix}ceknickff
  • ${prefix}ceknickml
- • ${prefix}hdimg
+ • ${prefix}hdimg (hd, hdr, remini, enhance)
  • ${prefix}recolor
  • ${prefix}dehaze
  • ${prefix}hdvid
  • ${prefix}tourl
  • ${prefix}ssweb
- • ${prefix}nobg
+ • ${prefix}nobg (removebg)
  • ${prefix}resize
- • ${prefix}qcstik
- • ${prefix}qckode
- • ${prefix}stiker
+ • ${prefix}stiker (s, sticker)
  • ${prefix}smeme
- • ${prefix}swm
- • ${prefix}gtts
+ • ${prefix}swm (wm)
+ • ${prefix}gtts (say)
  • ${prefix}readvo
- • ${prefix}getvideo
+ • ${prefix}getvideo (see)
  • ${prefix}getmusic
- • ${prefix}cekkhodam
- • ${prefix}toimg
- • ${prefix}tomp3
+ • ${prefix}cekkhodam (cekkodam, cekodam)
+ • ${prefix}toimg (toimage)
+ • ${prefix}tomp3 (toaudio)
  • ${prefix}tovn
  • ${prefix}listpc
- • ${prefix}translate
+ • ${prefix}translate (tr)
  • ${prefix}listbahasa
- • ${prefix}toanime
- • ${prefix}toreal
  • ${prefix}ytkomen
  • ${prefix}carbon
  • ${prefix}hitung
- • ${prefix}whatmusic
  • ${prefix}stcrandom
- • ${prefix}kode
+ • ${prefix}getprofil
+ • ${prefix}ceksaldoa
+ • ${prefix}topup
+ • ${prefix}danas
+ • ${prefix}cpanel
 ╰────────────`;
 
         let menuBtns = [
@@ -3908,6 +4046,12 @@ Hasil draw, tidak ada pemenang!`
 │ • ${prefix}quoted
 │ • ${prefix}antilink
 │ • ${prefix}antilinkgc
+│ • ${prefix}antispamwarn
+│ • ${prefix}warn
+│ • ${prefix}unwarn
+│ • ${prefix}cekwarn
+│ • ${prefix}listwarn
+│ • ${prefix}resetwarn
 │ • ${prefix}hidetag
 │ • ${prefix}totag
 │ • ${prefix}del2
@@ -4393,14 +4537,9 @@ aspir-v${version} Offc version`
  • ${prefix}news
  • ${prefix}wiki
  • ${prefix}npms
- • ${prefix}lirik
  • ${prefix}xvideos
  • ${prefix}xnxxs
- • ${prefix}resep
- • ${prefix}bacaresep
- • ${prefix}infocuaca
  • ${prefix}infogempa
- • ${prefix}kalender
  • ${prefix}ppcouple
  • ${prefix}jarak
  • ${prefix}jadwaltv
@@ -4778,13 +4917,17 @@ aspir-v${version} Offc version`
         preact()
         let teks = `${ucapanWaktu} ${db.data.users[m.sender].nama} 👋
 
-╭─「 *MAKER MENU* 」
+╭─「 *AI MENU* 」
  • ${prefix}txt2img
- • ${prefix}txt2imgv2
- • ${prefix}txt2imgv3
- • ${prefix}txt2imgv4
- • ${prefix}txt2imgv5
- • ${prefix}txt2imgv6
+ • ${prefix}img2img
+ • ${prefix}txt2vid
+ • ${prefix}txt2music
+ • ${prefix}tts
+ • ${prefix}search
+ • ${prefix}felo (riset)
+ • ${prefix}code (coding)
+
+╭─「 *MAKER MENU* 」
  • ${prefix}emojimix
  • ${prefix}attp
  • ${prefix}ttp
@@ -9057,6 +9200,124 @@ Grup ID: ${groupMetadata.id}`;
           m.reply('Sukses menonaktifkan antilinkgc!')
         } else {
           m.reply(`Contoh: ${command} on/off`)
+        }
+      }
+        break
+
+      case 'antispamwarn': {
+        if (!m.isGroup) return m.reply(mess.grup)
+        if (!isAdmins && !isOwner) return m.reply(mess.admin)
+        if (!isBotAdmins) return m.reply(mess.botadmin)
+        if (!args[0]) return m.reply(`*Anti-Spam dengan Warn System*\n\nFitur ini akan memberikan warning kepada member yang spam.\n3x warning = KICK!\n\nContoh: ${prefix}${command} on/off\n\nStatus: ${db.data.chats[m.chat].antispamwarn ? '✅ Aktif' : '❌ Nonaktif'}`)
+        if (args[0] === 'on') {
+          if (db.data.chats[m.chat].antispamwarn) return m.reply(`Sudah aktif sebelumnya`)
+          db.data.chats[m.chat].antispamwarn = true
+          m.reply('✅ Sukses mengaktifkan Anti-Spam Warn!\n\nMember yang spam akan mendapat warning.\n3x warning = KICK!')
+        } else if (args[0] === 'off') {
+          if (!db.data.chats[m.chat].antispamwarn) return m.reply(`Sudah nonaktif sebelumnya`)
+          db.data.chats[m.chat].antispamwarn = false
+          m.reply('❌ Sukses menonaktifkan Anti-Spam Warn!')
+        } else {
+          m.reply(`Contoh: ${prefix}${command} on/off`)
+        }
+      }
+        break
+
+      case 'warn': {
+        if (!m.isGroup) return m.reply(mess.grup)
+        if (!isAdmins && !isOwner) return m.reply(mess.admin)
+        if (!isBotAdmins) return m.reply(mess.botadmin)
+
+        let targetWarn = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : m.quoted ? m.quoted.sender : null
+        if (!targetWarn) return m.reply(`Tag atau reply pesan member yang ingin diberi warning!\n\nContoh: ${prefix}${command} @user`)
+
+        if (groupAdmins.includes(targetWarn)) return m.reply('Tidak bisa memberikan warning kepada admin!')
+
+        const currentWarn = addWarn(m.chat, targetWarn)
+        const maxWarn = 3
+
+        if (currentWarn >= maxWarn) {
+          await m.reply(`⚠️ @${targetWarn.split('@')[0]} telah mencapai ${maxWarn} warning!\n\n*Konsekuensi: KICK dari grup*`)
+          resetWarn(m.chat, targetWarn)
+          await aspir.groupParticipantsUpdate(m.chat, [targetWarn], 'remove')
+        } else {
+          await aspir.sendMessage(m.chat, {
+            text: `⚠️ *WARNING*\n\n@${targetWarn.split('@')[0]} mendapat warning dari admin!\n\n*Warning: ${currentWarn}/${maxWarn}*\n\n_${maxWarn - currentWarn} warning lagi akan di-kick!_`,
+            mentions: [targetWarn]
+          }, { quoted: m })
+        }
+      }
+        break
+
+      case 'unwarn': {
+        if (!m.isGroup) return m.reply(mess.grup)
+        if (!isAdmins && !isOwner) return m.reply(mess.admin)
+
+        let targetUnwarn = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : m.quoted ? m.quoted.sender : null
+        if (!targetUnwarn) return m.reply(`Tag atau reply pesan member yang ingin dihapus warning-nya!\n\nContoh: ${prefix}${command} @user`)
+
+        const warnCount = getWarn(m.chat, targetUnwarn)
+        if (warnCount === 0) return m.reply(`@${targetUnwarn.split('@')[0]} tidak memiliki warning.`)
+
+        resetWarn(m.chat, targetUnwarn)
+        await aspir.sendMessage(m.chat, {
+          text: `✅ Warning untuk @${targetUnwarn.split('@')[0]} telah dihapus!`,
+          mentions: [targetUnwarn]
+        }, { quoted: m })
+      }
+        break
+
+      case 'cekwarn': {
+        if (!m.isGroup) return m.reply(mess.grup)
+
+        let targetCek = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : m.quoted ? m.quoted.sender : m.sender
+        const warnCount = getWarn(m.chat, targetCek)
+
+        await aspir.sendMessage(m.chat, {
+          text: `📊 *CEK WARNING*\n\nUser: @${targetCek.split('@')[0]}\nWarning: ${warnCount}/3`,
+          mentions: [targetCek]
+        }, { quoted: m })
+      }
+        break
+
+      case 'listwarn': {
+        if (!m.isGroup) return m.reply(mess.grup)
+        if (!isAdmins && !isOwner) return m.reply(mess.admin)
+
+        if (!warnData[m.chat] || Object.keys(warnData[m.chat]).length === 0) {
+          return m.reply('Tidak ada member yang memiliki warning di grup ini.')
+        }
+
+        let listText = `📋 *DAFTAR WARNING GRUP*\n\n`
+        let mentions = []
+
+        for (let [userId, count] of Object.entries(warnData[m.chat])) {
+          listText += `• @${userId.split('@')[0]}: ${count}/3 warning\n`
+          mentions.push(userId)
+        }
+
+        await aspir.sendMessage(m.chat, { text: listText, mentions }, { quoted: m })
+      }
+        break
+
+      case 'resetwarn': {
+        if (!m.isGroup) return m.reply(mess.grup)
+        if (!isAdmins && !isOwner) return m.reply(mess.admin)
+
+        if (!args[0]) return m.reply(`Gunakan:\n• ${prefix}${command} all - Reset semua warning di grup\n• ${prefix}${command} @user - Reset warning user tertentu`)
+
+        if (args[0] === 'all') {
+          resetAllWarn(m.chat)
+          m.reply('✅ Semua warning di grup ini telah direset!')
+        } else {
+          let targetReset = m.mentionedJid && m.mentionedJid[0] ? m.mentionedJid[0] : null
+          if (!targetReset) return m.reply(`Tag member yang ingin direset warning-nya!\n\nContoh: ${prefix}${command} @user`)
+
+          resetWarn(m.chat, targetReset)
+          await aspir.sendMessage(m.chat, {
+            text: `✅ Warning untuk @${targetReset.split('@')[0]} telah direset!`,
+            mentions: [targetReset]
+          }, { quoted: m })
         }
       }
         break
@@ -16892,29 +17153,21 @@ Melanggar? garansi angus! `
 
           await aspir.sendMessage(m.chat, { react: { text: "⏱️", key: m.key } });
 
-          // Fungsi untuk mengambil data dari API
-          const getFacebookVideo = async (url) => {
-            try {
-              let response = await fetch(`https://btch.us.kg/download/fbdl?url=${encodeURIComponent(url)}`);
-              let data = await response.json();
-              if (data.status && data.result && data.result.HD) {
-                return data.result.HD; // Mengembalikan URL video HD
-              } else {
-                throw new Error('Media tidak ditemukan atau API tidak memberikan respons yang valid.');
-              }
-            } catch (err) {
-              console.error('Kesalahan API Facebook:', err);
-              throw new Error('Gagal mengambil data dari API Facebook.');
-            }
-          };
+          // Mengambil data dari API Vreden
+          const response = await axios.get(`https://api.vreden.my.id/api/v1/download/facebook?url=${encodeURIComponent(text)}`);
 
-          // Mendapatkan URL video HD
-          const videoUrl = await getFacebookVideo(text);
+          if (!response.data?.status || !response.data?.result?.download) {
+            return m.reply('Media tidak ditemukan atau API tidak memberikan respons yang valid.');
+          }
+
+          const result = response.data.result;
+          const videoUrl = result.download.hd || result.download.sd;
+          const caption = `*FACEBOOK VIDEO DOWNLOAD*\n\n📹 Title: ${result.title || 'Facebook Video'}\n⏱️ Durasi: ${result.durasi || '-'}\n🔗 Link: ${text}\n\n_Silakan tonton videonya!_`;
 
           // Mengirim video ke pengguna
           await aspir.sendMessage(m.chat, {
             video: { url: videoUrl },
-            caption: `*FACEBOOK VIDEO DOWNLOAD*\n\nLink: ${text}\n\n_Silakan tonton videonya!_`
+            caption: caption
           }, { quoted: m });
 
         } catch (err) {
@@ -17272,19 +17525,12 @@ Melanggar? garansi angus! `
         }
         try {
           if (!text) return m.reply(`Contoh: ${command} hai aspir`)
-
-          async function AI(content) {
-            try {
-              const response = await axios.post('https://luminai.my.id/', { content, cName: "S-AI", cID: "S-AIbAQ0HcC" });
-
-              return response.data
-            } catch (error) {
-              console.error(error)
-              throw error
-            }
+          const response = await axios.get(`https://api.siputzx.my.id/api/ai/metaai?query=${encodeURIComponent(text)}`);
+          if (response.data?.status && response.data?.data) {
+            m.reply(response.data.data);
+          } else {
+            m.reply('Gagal mendapatkan respons dari AI');
           }
-          let sai = await AI(text)
-          m.reply(sai.result)
         } catch (err) {
           console.error(err)
           m.reply('Terjadi kesalahan')
@@ -17305,21 +17551,12 @@ Melanggar? garansi angus! `
         }
         try {
           if (!text) return m.reply(`Contoh: ${command} hai aspir`);
-
-          async function AI2(content) {
-            try {
-              const response = await axios.post('https://luminai.my.id/', { content });
-              console.log(response.data);
-              return response.data;
-            } catch (error) {
-              console.error(error);
-              throw error;
-            }
+          const response = await axios.get(`https://api.siputzx.my.id/api/ai/llama33?prompt=Be%20a%20helpful%20assistant&text=${encodeURIComponent(text)}`);
+          if (response.data?.status && response.data?.data) {
+            m.reply(response.data.data);
+          } else {
+            m.reply('Gagal mendapatkan respons dari AI');
           }
-          let result = await AI2(text)
-          const gpt = result.result
-
-          m.reply(gpt);
         } catch (err) {
           console.error(err);
           m.reply('Terjadi kesalahan');
@@ -17340,27 +17577,13 @@ Melanggar? garansi angus! `
         }
         try {
           if (!text) return m.reply(`Contoh: ${command} hai thomas`);
-
-          const prompt = `Nama kamu Thomas dan diciptakan oleh Alstear, sifat kamu cuek dan dingin. Gunakan bahasa gua dan lu, jawab semua pertanyaan secara singkat.`;
-          const requestData = { logic: prompt, text: text };
-
-          // Jika ada gambar yang dikutip
-          if (quoted && /image/.test(quoted.mimetype || quoted.msg.mimetype)) {
-            requestData.imageBuffer = await quoted.download();
+          const prompt = encodeURIComponent(`Nama kamu Thomas dan diciptakan oleh Alstear, sifat kamu cuek dan dingin. Gunakan bahasa gua dan lu, jawab semua pertanyaan secara singkat.`);
+          const response = await axios.get(`https://api.siputzx.my.id/api/ai/llama33?prompt=${prompt}&text=${encodeURIComponent(text)}`);
+          if (response.data?.status && response.data?.data) {
+            m.reply(response.data.data);
+          } else {
+            m.reply('Gagal mendapatkan respons dari AI');
           }
-
-          // Kirim permintaan ke API eksternal
-          let response = await axios.post('https://luminai.my.id/', requestData);
-          const gpt = response.data.result;
-
-          // Kirim hasil dalam bentuk audio
-          await aspir.sendMessage(m.chat, {
-            audio: {
-              url: `https://ai.xterm.codes/api/text2speech/elevenlabs?text=${encodeURIComponent(gpt)}&key=Fourstore&voice=thomas_shelby`
-            },
-            mimetype: 'audio/mpeg',
-            ptt: true
-          }, { quoted: m });
         } catch (err) {
           console.error(err);
           m.reply('Terjadi kesalahan');
@@ -17381,24 +17604,13 @@ Melanggar? garansi angus! `
         }
         try {
           if (!text) return m.reply(`Contoh: ${command} hai adam`);
-
-          const prompt = `Kamu adalah Adam, robot AI pintar yang dibuat oleh Alstear. Jawablah pertanyaan ini dengan ringkas dan baku.`;
-          const requestData = { logic: prompt, text: text };
-
-          if (quoted && /image/.test(quoted.mimetype || quoted.msg.mimetype)) {
-            requestData.imageBuffer = await quoted.download();
+          const prompt = encodeURIComponent(`Kamu adalah Adam, robot AI pintar yang dibuat oleh Alstear. Jawablah pertanyaan ini dengan ringkas dan baku.`);
+          const response = await axios.get(`https://api.siputzx.my.id/api/ai/llama33?prompt=${prompt}&text=${encodeURIComponent(text)}`);
+          if (response.data?.status && response.data?.data) {
+            m.reply(response.data.data);
+          } else {
+            m.reply('Gagal mendapatkan respons dari AI');
           }
-
-          let response = await axios.post('https://luminai.my.id/', requestData);
-          const gpt = response.data.result;
-
-          await aspir.sendMessage(m.chat, {
-            audio: {
-              url: `https://ai.xterm.codes/api/text2speech/elevenlabs?text=${encodeURIComponent(gpt)}&key=Fourstore&voice=adam`
-            },
-            mimetype: 'audio/mpeg',
-            ptt: true
-          }, { quoted: m });
         } catch (err) {
           console.error(err);
           m.reply('Terjadi kesalahan');
@@ -17440,53 +17652,13 @@ Melanggar? garansi angus! `
           return m.reply(`Contoh penggunaan: ${command} Hai LuminAI!`);
         }
 
-        // Data permintaan ke API LuminAI
-        const requestData = {
-          content: text,
-          user: m.sender
-        };
-        const quoted = m && (m.quoted || m);
-
         try {
-          let response;
-
-          // Jika pengguna mengutip gambar, tambahkan buffer gambar ke permintaan
-          if (quoted && /image/.test(quoted.mimetype || quoted.msg.mimetype)) {
-            requestData.imageBuffer = await quoted.download();
+          const response = await axios.get(`https://api.siputzx.my.id/api/ai/metaai?query=${encodeURIComponent(text)}`);
+          if (response.data?.status && response.data?.data) {
+            m.reply(response.data.data);
+          } else {
+            m.reply('Gagal mendapatkan respons dari LuminAI.');
           }
-
-          // Panggil API LuminAI
-          const luminResponse = await axios.post('https://luminai.my.id/', requestData);
-          const resultText = luminResponse.data.result;
-
-          if (!resultText) {
-            return m.reply('Gagal mendapatkan respons dari LuminAI.');
-          }
-
-          // Panggil API TTS TikTok untuk menghasilkan suara
-          const ttsApiUrl = `https://itzpire.com/tools/tts-tiktok?text=${encodeURIComponent(resultText)}&id=br_001`;
-          const ttsResponse = await axios.get(ttsApiUrl, { responseType: 'arraybuffer' });
-
-          if (!ttsResponse || ttsResponse.status !== 200) {
-            return m.reply('Gagal mendapatkan respons audio dari API TTS.');
-          }
-
-          // Simpan audio sementara ke file lokal
-          const fs = require('fs');
-          const util = require('util');
-          const audioPath = './data/output.mp3';
-          await util.promisify(fs.writeFile)(audioPath, ttsResponse.data);
-
-          // Kirimkan file audio ke pengguna
-          await aspir.sendMessage(m.chat, {
-            audio: { url: audioPath },
-            mimetype: "audio/mpeg",
-            ptt: true
-          }, { quoted: m });
-
-          // Hapus file sementara setelah terkirim
-          fs.unlinkSync(audioPath);
-
         } catch (err) {
           console.error('Terjadi kesalahan:', err);
           m.reply('Terjadi kesalahan, coba lagi nanti.');
@@ -17621,146 +17793,9 @@ Melanggar? garansi angus! `
       }
         break
 
-      case 'bochi':
-      case 'bocchi': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return reply(`Contoh: ${command} Hai, perkenalkan dirimu`)
-        let kasuami = await fetchJson(`https://api.kyuurzy.site/api/ai/Bocchi?query=${text}`)
-        aspir.sendMessage(m.chat, {
-          text: `${kasuami.result}`
-        }, {
-          quoted: m
-        })
-      }
-        break
 
-      case 'lora': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!isPremium) return onlyPrem()
-        let [text1, text2] = text.split("|")
-        console.log({
-          text1,
-          text2
-        })
-        if (!text1 || !text2) {
-          return m.reply(`*INI TUTORIAL NYA*\n\nPerhatikan petunjuk berikut ini!\n( StableDiffusion - Lora++ )\n\nContoh: ${command} <ID>|<prompt>\n\n ID adalah jumlah model yang tersedia dalam daftar\n\n*(ID) (NAME)*\n \n1. (Donghua#01)\n2. (YunXi - PerfectWorld)\n3. (Sea God (Tang San) - Douluo Dalu)\n4. (XiaoYiXian - Battle Through the Heavens)\n5. (God of Angels (Xian Renxue) - Douluo Dalu)\n6. (Sheng Cai'er - Throne of Seals)\n7. (HuTao - Genshin Impact)\n8. (TangWutong - Unrivaled Tang Sect)\n9. (CaiLin (Medusa) - Battle Through the Heavens)\n10. (Elaina - Majo No TabiTabi)\n11. (Jiang Nanan - The Unrivaled Tang Sect)\n12. (Cailin (Queen Medusa) - BTTH ( 4KUltraHD))\n13. (MaXiaoTao - The Unrivaled Tang Sect)\n14. (Yor Forger - Spy x Family)\n15. (Boboiboy Galaxy)\n16. (Hisoka morow)\n17. (Ling Luochen - Unrivaled Tang Sect)\n18. (Tang Wutong - Unrivaled Tang Sect)\n19. (Huo Yuhao - Unrivaled Tang Sect)`)
-        }
-        await preact()
-        let imageUrl = `https://ai.xterm.codes/api/text2img/instant-lora?id=${encodeURIComponent(text1)}&prompt=${encodeURIComponent(text2)}&key=Fourstore`
-        await aspir.sendMessage(m.chat, {
-          image: {
-            url: imageUrl
-          }
-        }, {
-          quoted: m
-        })
-      }
-        break
 
-      case 'joko': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply(`Contoh: ${command} hai bowo`)
-        try {
-          let pp = "Kamu berperan sebagai presiden Indonesia yang bernama Prabowo Subianto, sifat dan cara bicara kamu sama seperti diri nya."
-          let response = await fetch(`https://api.agatz.xyz/api/gptlogic?logic=${encodeURIComponent(pp)}&p=${encodeURIComponent(text)}`)
-          if (!response.ok) return m.reply('Gagal mendapatkan respons dari API.')
-          let data = await response.json()
-          if (data && data.data.result) {
-            m.reply(data.data.result)
-            aspir.sendMessage(m.chat, {
-              audio: {
-                url: `https://ai.xterm.codes/api/text2speech/elevenlabs?text=${data.data.result}&key=Fourstore&voice=jokowi`
-              },
-              mimetype: "audio/mpeg",
-              ptt: true
-            }, {
-              quoted: m
-            })
-          }
-        } catch (err) {
-          m.reply('Terjadi kesalahan, coba lagi nanti.')
-        }
-      }
-        break
 
-      case 'pira': {
-        const axios = require('axios'); // Pastikan axios diimpor
-
-        // Membuat instance axios dengan konfigurasi yang diberikan
-        const api = axios.create({
-          baseURL: 'https://luminai.my.id',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'User-Agent': 'Axios-Instance/1.0',
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache',
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept-Encoding': 'gzip, deflate, br'
-          }
-        });
-
-        // Pastikan pesan hanya berasal dari grup yang diizinkan
-        if (m.chat === allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            break;
-          }
-        }
-
-        if (!text) {
-          return m.reply(`Contoh: ${command} hai caiaxeldrako`);
-        }
-
-        try {
-          // Payload yang akan dikirim ke API
-          const payload = {
-            content: text, // Gunakan input dari pengguna
-            cID: "caierisember", // ID agent
-            cName: "caierisember" // Samakan dengan cID
-          };
-
-          // Kirim permintaan ke API menggunakan instance axios
-          const response = await api.post('/', payload);
-
-          if (!response.data || !response.data.result) {
-            return m.reply('Gagal mendapatkan respons dari API.');
-          }
-
-          let result = response.data.result;
-
-          // Kirim hasil respons ke chat
-          m.reply(result);
-        } catch (error) {
-          const errorMessage = error.response
-            ? error.response.data.message || 'Kesalahan respons dari server'
-            : error.message;
-          m.reply(`Terjadi kesalahan: ${errorMessage}`);
-        }
-      }
-        break;
 
       case 'gptgo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
@@ -17778,30 +17813,7 @@ Melanggar? garansi angus! `
       }
         break
 
-      case 'blackbox': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply('Mau nanya apa?')
-        async function vAI(content) {
-          try {
-            const response = await axios.post('https://luminai.my.id/', { content, cName: "aspir", cID: "aspir0Uf9A72" });
 
-            return response.data
-          } catch (error) {
-            console.error(error)
-            throw error
-          }
-        }
-        let kon = await vAI(text)
-        m.reply(kon.result)
-      }
-        break
 
       // === Search Menu
 
@@ -18429,27 +18441,7 @@ Melanggar? garansi angus! `
       }
         break
 
-      case 'lirik':
-      case 'liriklagu': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply(`Contoh: ${command} laskar pelangi`)
-        try {
-          let sik = await fetchJson(`https://btch.us.kg/lirik?text=${encodeURIComponent(text)}`)
-          let cak = sik.result
-          let teks = `••••>>   *${cak.title.toUpperCase()}\n\n*Artis:* ${cak.artist}\n*Rilis:* ${cak.releasedAt}\n*Penonton:* ${toRupiah(cak.stats.pageviews)}\n\n••••>>   *LIRIK*   <<••••\n\n${cak.lyrics}\n\n© *${cak.artist}*`
-          await aspir.sendMessage(m.chat, { image: { url: `${cak.thumbnail}` }, caption: teks }, { quoted: m })
-        } catch (err) {
-          m.reply('Terjadi kesalahan: ' + err)
-        }
-      }
-        break
+
 
       case 'kodepos': {
         // Cek apakah pesan berasal dari grup yang diizinkan
@@ -18544,241 +18536,38 @@ Melanggar? garansi angus! `
       }
         break
 
-      case 'recipe':
-      case 'resep': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply(`Contoh: ${command} pizza`)
 
-        const url = `https://btch.us.kg/cariresep?query=${text}`
-        const result = await fetchJson(url)
-
-        if (!result.hasil || !result.hasil.data || result.hasil.data.length === 0) {
-          return m.reply('Gagal mengambil data')
-        }
-
-        let message = `*LIST RESEP ${text.toUpperCase()}:*\n\n`
-        result.hasil.data.forEach((item, index) => {
-          message += `${index + 1}. *${item.judul}*\n${item.link}\n\n`
-        })
-
-        m.reply(message.trim())
-      }
-        break
-
-      case 'bacaresep':
-      case 'baca-resep': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply(`Contoh: ${command} linknya`)
-
-        const url = `https://btch.us.kg/bacaresep?link=${encodeURIComponent(text)}`
-        const result = await fetchJson(url)
-
-        if (!result.hasil || !result.hasil.data) {
-          return m.reply('Gagal mengambil data')
-        }
-
-        const { judul, waktu_masak, hasil, tingkat_kesulitan, thumb, bahan, langkah_langkah } = result.hasil.data
-
-        let message = `🍽️ *••> ${judul.toUpperCase()}*\n\n`
-        message += `*• Waktu Masak*: ${waktu_masak}\n`
-        message += `*• Hasil:* ${hasil}\n`
-        message += `*• Tingkat Kesulitan:* ${tingkat_kesulitan}\n\n`
-        message += `*• Bahan:*\n${bahan}\n`
-        message += `*• Langkah-Langkah:*\n${langkah_langkah}`
-
-        aspir.sendMessage(m.chat, { image: { url: thumb }, caption: message })
-      }
-        break
-
-      case 'weather':
-      case 'weatherinfo':
-      case 'cuaca':
-      case 'infocuaca': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply(`Contoh: ${command} Jakarta`)
-
-        const url = `https://btch.us.kg/weather?text=${encodeURIComponent(text)}`
-        const result = await fetchJson(url)
-
-        if (!result.status || !result.result) {
-          return m.reply('Gagal mengambil data')
-        }
-
-        const { location, country, weather, currentTemp, maxTemp, minTemp, humidity, windSpeed } = result.result
-
-        let message = `🌤️ *••> INFO  CUACA*\n\n`
-        message += `*• Lokasi:* ${location}, ${country}\n`
-        message += `*• Cuaca:* ${weather}\n`
-        message += `*• Suhu:* ${currentTemp}\n`
-        message += `*• Max Suhu:* ${maxTemp}\n`
-        message += `*• Min Suhu:* ${minTemp}\n`
-        message += `*• Kelembapan:* ${humidity}\n`
-        message += `*• Kecepatan Angin:* ${windSpeed}`
-
-        m.reply(message)
-      }
-        break
-
-      case 'calender':
-      case 'kalender': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        const [bulan, tahun] = text.split(' ')
-        if (!bulan || !tahun) return m.reply('Masukkan bulan dan tahun dengan: <bulan> <tahun>')
-        if (isNaN(bulan) || bulan < 1 || bulan > 12) {
-          return m.reply(`Bulan harus berupa angka antara 1-12.\nContoh: ${command} 5 2024 untuk Maret 2024`)
-        }
-
-        const url = `https://btch.us.kg/kalender?bulan=${bulan}&tahun=${tahun}`
-        const result = await fetchJson(url)
-
-        if (!result.status || !result.result || result.result.length === 0) {
-          return m.reply('Tidak ada data apapun')
-        }
-
-        let message = `*KALENDER BULAN INI*\n\n`
-        result.result.forEach(holiday => {
-          message += `*• Tanggal:* ${holiday.holiday_date}\n`
-          message += `*• Nama:* ${holiday.holiday_name}\n`
-          message += `*• Libur Nasional:* ${holiday.is_national_holiday ? 'Ya' : 'Tidak'}\n\n`
-        })
-
-        m.reply(message)
-      }
-        break
 
       case 'gempa':
       case 'infogempa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
+          const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
+            return;
           }
         }
-        const url = `https://btch.us.kg/gempa`
-        const result = await fetchJson(url)
-
-        if (!result || result.status !== 200 || !result.result) {
-          return m.reply('Gagal mengambil data')
-        }
-
-        const { tanggal, jam, lintang, bujur, magnitude, kedalaman, potensi, wilayah, image } = result.result
-
-        let message = `🌍 *••> INFO  GEMPA*\n\n`
-        message += `*• Tanggal:* ${tanggal}\n`
-        message += `*• Lokasi:* ${wilayah}\n`
-        message += `*• Lintang:* ${lintang}\n*• Bujur:* ${bujur}\n`
-        message += `*• Magnitude: ${magnitude}\n`
-        message += `*• Kedalaman:* ${kedalaman}\n`
-        message += `*• Potensi:* ${potensi}`
-
-        await aspir.sendMessage(m.chat, { image: { url: image }, caption: message })
-      }
-        break
-
-      case 'ppcp':
-      case 'couple':
-      case 'ppcouple': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        const url = `https://btch.us.kg/ppcp`
-        const result = await fetchJson(url)
-
-        if (!result || !result.status) {
-          return m.reply('Gagal mengambil data')
-        }
-
-        const { male, female } = result
-
-        await aspir.sendMessage(m.chat, { image: { url: male }, caption: '👨 PP Couple Cowok' })
-        await aspir.sendMessage(m.chat, { image: { url: female }, caption: '👩 PP Couple Cewek' })
-      }
-        break
-
-      case 'jarak': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text.includes('|')) return m.reply(`Contoh: ${command} Bekasi|Jakarta\nNote: dari|ke`)
-        let [lc1, lc2] = text.split('|')
-        if (!lc1 || !lc2) return m.reply(`Contoh: ${command} Bekasi|Jakarta\nNote: dari|ke`)
         try {
-          let res = await fetchJson(`https://btch.us.kg/jarak?dari=${encodeURIComponent(lc1)}&ke=${encodeURIComponent(lc2)}`)
-          let ror = res.url
-          await aspir.sendMessage(m.chat, { image: { url: ror.data }, caption: ror.desc }, { quoted: m })
+          const result = await fetchJson('https://data.bmkg.go.id/DataMKG/TEWS/autogempa.json')
+          if (!result || !result.Infogempa || !result.Infogempa.gempa) {
+            return m.reply('Gagal mengambil data dari BMKG')
+          }
+          const g = result.Infogempa.gempa
+          let message = `🌍 *••> INFO GEMPA BMKG*\n\n`
+          message += `*• Tanggal:* ${g.Tanggal}\n`
+          message += `*• Jam:* ${g.Jam}\n`
+          message += `*• Koordinat:* ${g.Coordinates}\n`
+          message += `*• Magnitude:* ${g.Magnitude}\n`
+          message += `*• Kedalaman:* ${g.Kedalaman}\n`
+          message += `*• Wilayah:* ${g.Wilayah}\n`
+          message += `*• Potensi:* ${g.Potensi}\n`
+          message += `*• Dirasakan:* ${g.Dirasakan || '-'}`
+          const shakemapUrl = `https://data.bmkg.go.id/DataMKG/TEWS/${g.Shakemap}`
+          await aspir.sendMessage(m.chat, { image: { url: shakemapUrl }, caption: message }, { quoted: m })
         } catch (err) {
           console.error(err)
-          m.reply('Terjadi kesalahan')
-        }
-      }
-        break
-
-      case 'jadwaltv': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        try {
-          if (!text) return m.reply(`Contoh: ${command} indosiar`)
-
-          const res = await fetchJson(`https://btch.us.kg/jadwaltv?tv=${encodeURIComponent(text.toLowerCase())}`)
-          if (res.tv_available) {
-            if (!res.result) return m.reply('Jadwal tidak ditemukan untuk channel tersebut.')
-            let jadwal = `Jadwal TV ${text.charAt(0).toUpperCase() + text.slice(1)}:\n`
-            res.result.result.forEach(item => {
-              jadwal += `\n🔹 ${item.date} - ${item.event}\n`
-              jadwal += `────────────────────────\n`
-            })
-            m.reply(jadwal)
-          } else {
-            m.reply(res.tv_available)
-          }
-        } catch (err) {
-          m.reply('Terjadi kesalahan: ' + err)
+          m.reply('Terjadi kesalahan saat mengambil data gempa')
         }
       }
         break
@@ -19991,36 +19780,34 @@ Melanggar? garansi angus! `
       // === Islamic Menu
 
       case 'jadwalsholat': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
+          const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
+            return;
           }
         }
-
-        // Jika di luar grup resmi, fitur bisa digunakan oleh bot mana saja
-        if (!text) return m.reply('Mau kota mana?');
+        if (!text) return m.reply('Mau kota mana? Contoh: .jadwalsholat Jakarta');
         try {
-          let jir = await fetchJson(`https://btch.us.kg/jadwalsholat?text=${encodeURIComponent(text)}`);
-
-          // Validasi respons API
-          if (!jir || jir.status !== true || !jir.result) {
-            return m.reply(`Gagal mendapatkan jadwal untuk kota "${text}". Pesan: ${jir?.result || 'Tidak diketahui'}`);
+          const today = new Date();
+          const dd = String(today.getDate()).padStart(2, '0');
+          const mm = String(today.getMonth() + 1).padStart(2, '0');
+          const yyyy = today.getFullYear();
+          const res = await fetchJson(`http://api.aladhan.com/v1/timingsByCity/${dd}-${mm}-${yyyy}?city=${encodeURIComponent(text)}&country=Indonesia&method=20`);
+          if (!res || res.code !== 200 || !res.data?.timings) {
+            return m.reply(`Gagal mendapatkan jadwal untuk kota "${text}"`);
           }
-
-          let ye = jir.result.data[0]?.timings || {};
-          let tks = `\n*JADWAL SHOLAT ${text.toUpperCase()}*
-        Shubuh: ${ye.Fajr || '-'}
-        Dzuhur: ${ye.Dhuhr || '-'}
-        Ashar: ${ye.Asr || '-'}
-        Maghrib: ${ye.Maghrib || '-'}
-        Isya: ${ye.Isha || '-'}
-        Imsak: ${ye.Imsak || '-'}
-        Matahari Terbit: ${ye.Sunrise || '-'}
-        Matahari Terbenam: ${ye.Sunset || '-'}\n`;
-
+          const t = res.data.timings;
+          const d = res.data.date;
+          let tks = `🕌 *JADWAL SHOLAT ${text.toUpperCase()}*\n`;
+          tks += `📅 ${d.readable}\n\n`;
+          tks += `• Imsak: ${t.Imsak}\n`;
+          tks += `• Subuh: ${t.Fajr}\n`;
+          tks += `• Terbit: ${t.Sunrise}\n`;
+          tks += `• Dzuhur: ${t.Dhuhr}\n`;
+          tks += `• Ashar: ${t.Asr}\n`;
+          tks += `• Maghrib: ${t.Maghrib}\n`;
+          tks += `• Isya: ${t.Isha}\n`;
           m.reply(tks);
         } catch (err) {
           console.error(err);
@@ -20092,38 +19879,53 @@ Melanggar? garansi angus! `
         break
 
       case 'surah': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
+          const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
+            return;
           }
         }
         try {
           if (!text) {
-            m.reply('Ketik nomor surahnya! Contoh: *.surah 1* buat ambil ayat-ayat dari Al-Fatihah')
+            m.reply('Ketik nomor surahnya! Contoh: *.surah 1* buat Al-Fatihah atau *.surah 1:5* untuk ayat tertentu')
             return
           }
-
-          let response = await fetchJson(`https://btch.us.kg/surah?no=${text}`)
-          let data = response.result
-
-          if (data.length > 0) {
-            let surahText = data.map((ayat, index) =>
-              `Ayat ${index + 1}:\n` +
-              `Arab: ${ayat.arab}\n` +
-              `Latin: ${ayat.latin}\n` +
-              `Terjemahan: ${ayat.rumi}\n`
-            ).join('\n\n')
-
-            m.reply(surahText)
+          let surahNum = text.split(':')[0]
+          let ayahNum = text.split(':')[1] || null
+          let url = ayahNum
+            ? `http://api.alquran.cloud/v1/ayah/${surahNum}:${ayahNum}/editions/quran-uthmani,id.indonesian`
+            : `http://api.alquran.cloud/v1/surah/${surahNum}/editions/quran-uthmani,id.indonesian`
+          let response = await fetchJson(url)
+          if (response.code !== 200 || !response.data) {
+            return m.reply('Surah/ayat tidak ditemukan!')
+          }
+          if (ayahNum) {
+            const arab = response.data[0]
+            const indo = response.data[1]
+            let txt = `📖 *${arab.surah.englishName} (${arab.surah.name})*\n`
+            txt += `Ayat ${arab.numberInSurah}\n\n`
+            txt += `${arab.text}\n\n`
+            txt += `_${indo.text}_`
+            m.reply(txt)
           } else {
-            m.reply('Gak ketemu, cek lagi nomor surahnya!')
+            const arabData = response.data[0]
+            const indoData = response.data[1]
+            let txt = `📖 *${arabData.englishName} (${arabData.name})*\n`
+            txt += `${arabData.revelationType} - ${arabData.numberOfAyahs} Ayat\n\n`
+            const maxAyah = Math.min(arabData.ayahs.length, 10)
+            for (let i = 0; i < maxAyah; i++) {
+              txt += `[${arabData.ayahs[i].numberInSurah}] ${arabData.ayahs[i].text}\n`
+              txt += `_${indoData.ayahs[i].text}_\n\n`
+            }
+            if (arabData.ayahs.length > 10) {
+              txt += `\n_...dan ${arabData.ayahs.length - 10} ayat lainnya_`
+            }
+            m.reply(txt)
           }
         } catch (err) {
           console.error(err)
-          m.reply('Error cuy, coba lagi ntar!')
+          m.reply('Error, coba lagi nanti!')
         }
       }
         break
@@ -20166,194 +19968,859 @@ Melanggar? garansi angus! `
       }
         break
 
-      case 'gislam': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply('Mau cari tentang apa?')
-        async function islam(query) {
-          try {
-            const response = await fetchJson(`https://artikel-islam.netlify.app/.netlify/functions/api/ms?page=1&s=${encodeURIComponent(query)}`)
-            if (response.success) {
-              const articles = response.data.data
-              let message = `Total artikel: ${articles.length}\n\n`
-              articles.forEach((article, index) => {
-                message += `${index + 1}. Judul: ${article.title}\nURL: ${article.url}\n\n`
-              })
-              return message
-            } else {
-              return 'Gagal mengambil data'
-            }
-          } catch (error) {
-            return 'Terjadi kesalahan saat mengambil data'
-          }
-        }
-        let lp = await islam(text)
-        m.reply(lp)
-      }
-        break
 
-      case 'kataislam': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        async function AI(content) {
-          try {
-            const response = await axios.post('https://luminai.my.id/', { content, cName: "S-AI", cID: "S-AIbAQ0HcC" });
-
-            return response.data
-          } catch (error) {
-            console.error(error)
-            throw error
-          }
-        }
-        let qe = 'Berikan satu kata-kata atau quotes Islamic random yang sangat memotivasi, dan menginspirasi, jawab langsung ke intinya!'
-        let qo = await AI(qe)
-        m.reply(qo.result)
-      }
-        break
-
-      case 'pantunislam': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        async function AI(content) {
-          try {
-            const response = await axios.post('https://luminai.my.id/', { content, cName: "S-AI", cID: "S-AIbAQ0HcC" });
-
-            return response.data
-          } catch (error) {
-            console.error(error)
-            throw error
-          }
-        }
-        let qe = 'Berikan satu kata-kata pantun Islamic random yang sangat memotivasi, dan menginspirasi, jawab langsung ke intinya!'
-        let qo = await AI(qe)
-        m.reply(qo.result)
-      }
-        break
 
       // === Maker Menu
 
+      // ========== TEXT TO IMAGE ==========
       case 'txt2img': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${command} beautiful girl with handsome man`)
-        preact()
-        await aspir.sendMessage(m.chat, { image: { url: `https://btch.us.kg/v1/text2img?text=${encodeURIComponent(text)}` }, caption: wm }, { quoted: m })
+        if (!text) return m.reply(`Contoh: ${prefix}txt2img kucing lucu bermain bola`);
+
+        try {
+          const isUserOwner = [owner, ...own].filter(v => typeof v === 'string' && v.trim() !== '').map(v => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').includes(m.sender);
+          const senderId = m.sender.replace(/[^0-9]/g, '');
+          const today = new Date().toISOString().split('T')[0];
+          const limitKey = `imggen_${senderId}_${today}`;
+
+          if (!db.data.imageGenLimit) db.data.imageGenLimit = {};
+          if (!db.data.imageGenLimit[limitKey]) db.data.imageGenLimit[limitKey] = 0;
+
+          if (!isUserOwner && db.data.imageGenLimit[limitKey] >= 5) {
+            return m.reply('⚠️ Kamu sudah mencapai batas 5x generate gambar hari ini. Coba lagi besok ya!');
+          }
+
+          preact();
+          const imagePrompt = text;
+
+          // Deteksi style
+          const isAnimeStyle = /\b(anime|manga|kartun|cartoon|waifu|chibi|kawaii)\b/i.test(text);
+          const isRealisticStyle = /\b(foto|photo|realistis|realistic|nyata|real|hd|4k|architecture|arsitektur|building|gedung|landscape|pemandangan|nature|alam|portrait|wajah|face)\b/i.test(text);
+
+          // Enhance prompt
+          let enhancedPrompt = imagePrompt;
+          if (isRealisticStyle) {
+            enhancedPrompt = `A high-quality photorealistic photo of ${imagePrompt}, 4K, HDR, professional photography`;
+          } else if (isAnimeStyle) {
+            enhancedPrompt = `${imagePrompt}, anime style, vibrant colors, detailed`;
+          } else {
+            enhancedPrompt = `${imagePrompt}, high quality, detailed`;
+          }
+
+          // Pilih API
+          let imageApis = [];
+          if (isAnimeStyle) {
+            imageApis = [
+              { url: `https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(enhancedPrompt)}`, type: 'vreden-animagine', name: 'Animagine XL 3.1' },
+              { url: `https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(enhancedPrompt)}`, type: 'json', name: 'MagicStudio' },
+              { url: `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=1024&nologo=true`, type: 'direct', name: 'Pollinations' }
+            ];
+          } else if (isRealisticStyle && Math.random() < 0.06) {
+            imageApis = [
+              { url: `https://api.vreden.my.id/api/v1/artificial/deepai/text2img?prompt=${encodeURIComponent(enhancedPrompt)}&shape=square&model=future-architecture-generator`, type: 'vreden-deepai', name: 'DeepAI Realistic' },
+              { url: `https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(enhancedPrompt)}`, type: 'json', name: 'MagicStudio' },
+              { url: `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=1024&nologo=true`, type: 'direct', name: 'Pollinations' }
+            ];
+          } else {
+            const randomChoice = Math.random();
+            const animagineUrl = `https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(enhancedPrompt)}`;
+            const magicStudioUrl = `https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(enhancedPrompt)}`;
+            const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=1024&nologo=true`;
+
+            if (randomChoice < 0.4) {
+              imageApis = [
+                { url: animagineUrl, type: 'vreden-animagine', name: 'Animagine XL 3.1' },
+                { url: magicStudioUrl, type: 'json', name: 'MagicStudio' },
+                { url: pollinationsUrl, type: 'direct', name: 'Pollinations' }
+              ];
+            } else if (randomChoice < 0.7) {
+              imageApis = [
+                { url: magicStudioUrl, type: 'json', name: 'MagicStudio' },
+                { url: animagineUrl, type: 'vreden-animagine', name: 'Animagine XL 3.1' },
+                { url: pollinationsUrl, type: 'direct', name: 'Pollinations' }
+              ];
+            } else {
+              imageApis = [
+                { url: pollinationsUrl, type: 'direct', name: 'Pollinations' },
+                { url: magicStudioUrl, type: 'json', name: 'MagicStudio' },
+                { url: animagineUrl, type: 'vreden-animagine', name: 'Animagine XL 3.1' }
+              ];
+            }
+          }
+
+          m.reply('🎨 Sedang membuat gambar, mohon tunggu...');
+
+          if (!global.lastGenImage) global.lastGenImage = {};
+          let imageGenerated = false;
+          let apiUsed = '';
+
+          for (const api of imageApis) {
+            if (imageGenerated) break;
+            try {
+              if (api.type === 'vreden-animagine') {
+                const jsonRes = await axios.get(api.url, { timeout: 120000 });
+                if (jsonRes.data?.status && jsonRes.data?.result?.image?.results) {
+                  const imgUrl = jsonRes.data.result.image.results;
+                  const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                  const imagePath = `./data/genimg_${Date.now()}.png`;
+                  fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                  global.lastGenImage[m.sender] = { url: imgUrl, prompt: imagePrompt, time: Date.now() };
+                  apiUsed = api.name;
+                  if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                  const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+                  // Generate natural caption using Groq
+                  let naturalCaption = ` ${imagePrompt}`;
+
+                  try {
+                    const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                      method: 'POST',
+                      headers: {
+                        'Authorization': `Bearer ${global.groqApiKey}`,
+                        'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [
+                          { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                          { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                        ],
+                        max_tokens: 200,
+                        temperature: 0.7
+                      })
+                    });
+                    const groqData = await groqRes.json();
+                    const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                    if (groqCaption) {
+                      naturalCaption = ` ${imagePrompt}`;
+                    }
+                  } catch (captionErr) {
+                    console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                    // Use fallback caption if Groq fails
+                  }
+
+                  await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  imageGenerated = true;
+                }
+              } else if (api.type === 'vreden-deepai') {
+                const jsonRes = await axios.get(api.url, { timeout: 120000 });
+                if (jsonRes.data?.status && jsonRes.data?.result?.output_url) {
+                  const imgUrl = jsonRes.data.result.output_url;
+                  const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                  const imagePath = `./data/genimg_${Date.now()}.jpg`;
+                  fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                  global.lastGenImage[m.sender] = { url: imgUrl, prompt: imagePrompt, time: Date.now() };
+                  apiUsed = api.name;
+                  if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                  const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+                  // Generate natural caption using Groq
+                  let naturalCaption = ` ${imagePrompt}`;
+
+                  try {
+                    const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                      method: 'POST',
+                      headers: {
+                        'Authorization': `Bearer ${global.groqApiKey}`,
+                        'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [
+                          { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                          { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                        ],
+                        max_tokens: 200,
+                        temperature: 0.7
+                      })
+                    });
+                    const groqData = await groqRes.json();
+                    const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                    if (groqCaption) {
+                      naturalCaption = ` ${imagePrompt}`;
+                    }
+                  } catch (captionErr) {
+                    console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                    // Use fallback caption if Groq fails
+                  }
+
+                  await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  imageGenerated = true;
+                }
+              } else if (api.type === 'json') {
+                const jsonRes = await axios.get(api.url, { timeout: 90000 });
+                let imgUrl = jsonRes.data?.data || jsonRes.data?.result || jsonRes.data?.url || jsonRes.data?.image;
+                if (imgUrl) {
+                  const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                  const imagePath = `./data/genimg_${Date.now()}.png`;
+                  fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                  global.lastGenImage[m.sender] = { url: imgUrl, prompt: imagePrompt, time: Date.now() };
+                  apiUsed = api.name;
+                  if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                  const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+                  // Generate natural caption using Groq
+                  let naturalCaption = ` ${imagePrompt}`;
+
+                  try {
+                    const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                      method: 'POST',
+                      headers: {
+                        'Authorization': `Bearer ${global.groqApiKey}`,
+                        'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [
+                          { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                          { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                        ],
+                        max_tokens: 200,
+                        temperature: 0.7
+                      })
+                    });
+                    const groqData = await groqRes.json();
+                    const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                    if (groqCaption) {
+                      naturalCaption = ` ${imagePrompt}`;
+                    }
+                  } catch (captionErr) {
+                    console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                    // Use fallback caption if Groq fails
+                  }
+
+                  await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  imageGenerated = true;
+                }
+              } else if (api.type === 'direct') {
+                const imgRes = await axios.get(api.url, { timeout: 90000, responseType: 'arraybuffer' });
+                if (imgRes.headers['content-type']?.includes('image') && imgRes.data.length > 5000) {
+                  const imagePath = `./data/genimg_${Date.now()}.png`;
+                  fs.writeFileSync(imagePath, Buffer.from(imgRes.data));
+                  try {
+                    const uploadedUrl = await uploadToPomf(Buffer.from(imgRes.data));
+                    if (uploadedUrl) global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: imagePrompt, time: Date.now() };
+                  } catch (e) { }
+                  apiUsed = api.name;
+                  if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                  const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+                  // Generate natural caption using Groq
+                  let naturalCaption = ` ${imagePrompt}`;
+
+                  try {
+                    const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                      method: 'POST',
+                      headers: {
+                        'Authorization': `Bearer ${global.groqApiKey}`,
+                        'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [
+                          { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                          { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                        ],
+                        max_tokens: 200,
+                        temperature: 0.7
+                      })
+                    });
+                    const groqData = await groqRes.json();
+                    const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                    if (groqCaption) {
+                      naturalCaption = ` ${imagePrompt}`;
+                    }
+                  } catch (captionErr) {
+                    console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                    // Use fallback caption if Groq fails
+                  }
+
+                  await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  imageGenerated = true;
+                }
+              }
+            } catch (apiErr) {
+              console.log(`[TXT2IMG] ${api.name} failed:`, apiErr.message);
+            }
+          }
+
+          if (!imageGenerated) {
+            m.reply('Maaf, gagal membuat gambar. Layanan sedang tidak tersedia, coba lagi nanti.');
+          }
+        } catch (err) {
+          console.error('[TXT2IMG ERROR]', err);
+          m.reply(`Gagal membuat gambar: ${err.message}`);
+        }
       }
         break
 
-      case 'txt2imgv2': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
+      // ========== IMAGE TO IMAGE (Edit Gambar) ==========
+      case 'img2img': {
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${command} beautiful girl with handsome man`)
-        preact()
-        await aspir.sendMessage(m.chat, { image: { url: `https://btch.us.kg/v2/text2img?text=${encodeURIComponent(text)}` }, caption: wm }, { quoted: m })
+        if (!text) return m.reply(`Contoh: Reply gambar + ${prefix}img2img tambahkan topi merah`);
+
+        try {
+          const isUserOwner = [owner, ...own].filter(v => typeof v === 'string' && v.trim() !== '').map(v => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').includes(m.sender);
+          const senderId = m.sender.replace(/[^0-9]/g, '');
+          const today = new Date().toISOString().split('T')[0];
+          const limitKey = `imggen_${senderId}_${today}`;
+
+          if (!db.data.imageGenLimit) db.data.imageGenLimit = {};
+          if (!db.data.imageGenLimit[limitKey]) db.data.imageGenLimit[limitKey] = 0;
+
+          if (!isUserOwner && db.data.imageGenLimit[limitKey] >= 5) {
+            return m.reply('⚠️ Kamu sudah mencapai batas 5x generate gambar hari ini. Coba lagi besok ya!');
+          }
+
+          preact();
+          if (!global.lastGenImage) global.lastGenImage = {};
+
+          let imagePrompt = text;
+          let sourceImageUrl = null;
+
+          // Cek quoted image
+          const quotedMsg = m.quoted || null;
+          if (quotedMsg && /image/.test(quotedMsg.mimetype || quotedMsg.msg?.mimetype || '')) {
+            try {
+              const imgBuffer = await quotedMsg.download();
+              const uploadRes = await uploadToPomf(imgBuffer);
+              if (uploadRes) sourceImageUrl = uploadRes;
+            } catch (e) { }
+          }
+
+          // Fallback ke last generated image
+          if (!sourceImageUrl && global.lastGenImage[m.sender]) {
+            sourceImageUrl = global.lastGenImage[m.sender].url;
+            const lastPrompt = global.lastGenImage[m.sender].prompt || '';
+            imagePrompt = `${lastPrompt}, ${imagePrompt}`;
+          }
+
+          if (!sourceImageUrl) {
+            return m.reply(`Reply ke gambar yang ingin diedit, atau buat gambar dulu dengan "${prefix}txt2img ..."`);
+          }
+
+          m.reply('🎨 Sedang mengedit gambar, mohon tunggu...');
+
+          const pollinationsImg2ImgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&image=${encodeURIComponent(sourceImageUrl)}`;
+          const imgRes = await axios.get(pollinationsImg2ImgUrl, { timeout: 90000, responseType: 'arraybuffer' });
+
+          if (imgRes.headers['content-type']?.includes('image') && imgRes.data.length > 5000) {
+            const imagePath = `./data/genimg_${Date.now()}.png`;
+            fs.writeFileSync(imagePath, Buffer.from(imgRes.data));
+
+            try {
+              const uploadedUrl = await uploadToPomf(Buffer.from(imgRes.data));
+              if (uploadedUrl) global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: imagePrompt, time: Date.now() };
+            } catch (e) { }
+
+            if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+            const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+
+            // Generate natural caption using Groq
+            let naturalCaption = ` ${imagePrompt}`;
+
+            try {
+              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${global.groqApiKey}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  model: 'llama-3.1-8b-instant',
+                  messages: [
+                    { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang diedit. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                    { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                  ],
+                  max_tokens: 200,
+                  temperature: 0.7
+                })
+              });
+              const groqData = await groqRes.json();
+              const groqCaption = groqData.choices?.[0]?.message?.content;
+
+              if (groqCaption) {
+                naturalCaption = ` ${imagePrompt}`;
+              }
+            } catch (captionErr) {
+              console.log('[IMG2IMG GROQ CAPTION ERROR]', captionErr.message);
+              // Use fallback caption if Groq fails
+            }
+
+            await aspir.sendMessage(m.chat, {
+              image: { url: imagePath },
+              caption: naturalCaption
+            }, { quoted: m });
+
+            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+          } else {
+            m.reply('Gagal mengedit gambar. Coba lagi.');
+          }
+        } catch (err) {
+          console.error('[IMG2IMG ERROR]', err);
+          m.reply(`Gagal mengedit gambar: ${err.message}`);
+        }
       }
         break
 
-      case 'txt2imgv3': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
+      // ========== TEXT TO VIDEO ==========
+      case 'txt2vid': {
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${command} beautiful girl with handsome man`)
-        preact()
-        await aspir.sendMessage(m.chat, { image: { url: `https://btch.us.kg/v4/text2img?text=${encodeURIComponent(text)}` }, caption: wm }, { quoted: m })
+        if (!text) return m.reply(`Contoh: ${prefix}txt2vid kucing bermain di taman`);
+
+        try {
+          preact();
+          const { GoogleGenAI } = require('@google/genai');
+          const genai = new GoogleGenAI({ apiKey: 'AIzaSyDQF8Xk5GqRQpAIsMm2EXbSKZgaNmZUmkY' });
+
+          m.reply('🎬 Sedang membuat video, mohon tunggu (bisa memakan waktu 1-3 menit)...');
+
+          let operation = await genai.models.generateVideos({
+            model: 'veo-2.0-generate-001',
+            prompt: text,
+            config: {
+              aspectRatio: '16:9',
+              numberOfVideos: 1,
+              durationSeconds: 5,
+              personGeneration: 'allow_adult'
+            }
+          });
+
+          while (!operation.done) {
+            await delay(10000);
+            operation = await genai.operations.get({ operation: operation });
+          }
+
+          if (operation.response?.generatedVideos?.[0]?.video?.uri) {
+            const videoUri = operation.response.generatedVideos[0].video.uri;
+            const videoRes = await axios.get(videoUri, { responseType: 'arraybuffer' });
+            const videoPath = `./data/genvid_${Date.now()}.mp4`;
+            fs.writeFileSync(videoPath, Buffer.from(videoRes.data));
+
+            await aspir.sendMessage(m.chat, {
+              video: { url: videoPath },
+              caption: `🎬 *Video berhasil dibuat!*\n\n📝 Prompt: ${text}`
+            }, { quoted: m });
+
+            if (fs.existsSync(videoPath)) fs.unlinkSync(videoPath);
+          } else {
+            m.reply('Maaf, gagal membuat video. Coba dengan deskripsi yang berbeda.');
+          }
+        } catch (err) {
+          console.error('[TXT2VID ERROR]', err);
+          m.reply(`Gagal membuat video: ${err.message}`);
+        }
       }
         break
 
-      case 'txt2imgv4': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
+      // ========== TEXT TO MUSIC ==========
+      case 'txt2music': {
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${command} beautiful girl with handsome man`)
-        preact()
-        await aspir.sendMessage(m.chat, { image: { url: `https://btch.us.kg/v5/text2img?text=${encodeURIComponent(text)}` }, caption: wm }, { quoted: m })
+        if (!text) return m.reply(`Contoh: ${prefix}txt2music lagu pop ceria tentang musim panas`);
+
+        try {
+          preact();
+          m.reply('🎵 Sedang membuat musik, mohon tunggu...');
+
+          const musicApis = [
+            `https://api.ryzendesu.vip/api/ai/suno?prompt=${encodeURIComponent(text)}`,
+            `https://api.siputzx.my.id/api/ai/suno?prompt=${encodeURIComponent(text)}`
+          ];
+
+          let musicGenerated = false;
+          for (const apiUrl of musicApis) {
+            if (musicGenerated) break;
+            try {
+              const musicRes = await axios.get(apiUrl, { timeout: 120000 });
+              if (musicRes.data?.status && musicRes.data?.data) {
+                const audioUrl = musicRes.data.data.audio || musicRes.data.data.url || musicRes.data.data;
+                if (audioUrl) {
+                  const audioData = await axios.get(audioUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                  const audioPath = `./data/genmusic_${Date.now()}.mp3`;
+                  fs.writeFileSync(audioPath, Buffer.from(audioData.data));
+
+                  await aspir.sendMessage(m.chat, {
+                    audio: { url: audioPath },
+                    mimetype: 'audio/mpeg',
+                    caption: `🎵 *Musik berhasil dibuat!*\n\n📝 Prompt: ${text}`
+                  }, { quoted: m });
+
+                  if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+                  musicGenerated = true;
+                }
+              }
+            } catch (apiErr) {
+              console.log('[TXT2MUSIC] API failed:', apiErr.message);
+            }
+          }
+
+          if (!musicGenerated) {
+            m.reply('Maaf, gagal membuat musik. Layanan sedang tidak tersedia, coba lagi nanti.');
+          }
+        } catch (err) {
+          console.error('[TXT2MUSIC ERROR]', err);
+          m.reply(`Gagal membuat musik: ${err.message}`);
+        }
       }
         break
 
-      case 'txt2imgv5': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
+      // ========== TEXT TO SPEECH ==========
+      case 'tts': {
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${command} beautiful girl with handsome man`)
-        preact()
-        await aspir.sendMessage(m.chat, { image: { url: `https://btch.us.kg/v6/text2img?text=${encodeURIComponent(text)}` }, caption: wm }, { quoted: m })
+        if (!text) return m.reply(`Contoh: ${prefix}tts Halo, apa kabar?`);
+
+        try {
+          preact();
+          const { EdgeTTS } = require('edge-tts-universal');
+
+          const splitTextToChunks = (txt, maxLen = 300) => {
+            const chunks = [];
+            const sentences = txt.split(/(?<=[.!?।])\s+/);
+            let current = '';
+            for (const sentence of sentences) {
+              if ((current + ' ' + sentence).length > maxLen && current) {
+                chunks.push(current.trim());
+                current = sentence;
+              } else {
+                current = current ? current + ' ' + sentence : sentence;
+              }
+            }
+            if (current.trim()) chunks.push(current.trim());
+            return chunks.length ? chunks : [txt.substring(0, maxLen)];
+          };
+
+          const chunks = splitTextToChunks(text);
+          for (let i = 0; i < chunks.length; i++) {
+            const audioPath = `./data/tts_${Date.now()}_${i}.mp3`;
+            const tts = new EdgeTTS(chunks[i], 'id-ID-GadisNeural');
+            const result = await tts.synthesize();
+            const arrayBuffer = await result.audio.arrayBuffer();
+            fs.writeFileSync(audioPath, Buffer.from(arrayBuffer));
+            await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: i === 0 ? m : null });
+            if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+            if (i < chunks.length - 1) await delay(500);
+          }
+        } catch (err) {
+          console.error('[TTS ERROR]', err);
+          m.reply(`Gagal membuat audio: ${err.message}`);
+        }
       }
         break
 
-      case 'txt2imgv6': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
+      // ========== GROQ AI ==========
+      case 'groq':
+      case 'miti':
+      case 'mitihikari': {
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${command} beautiful girl with handsome man`)
-        preact()
-        await aspir.sendMessage(m.chat, { image: { url: `https://btch.us.kg/ai/text2img?text=${encodeURIComponent(text)}` }, caption: wm }, { quoted: m })
+        if (!text) return m.reply(`Contoh: ${prefix}groq halo Miti!`);
+
+        try {
+          preact();
+          m.reply('🤖 Sedang memproses dengan Groq AI...');
+
+          // Setup system prompt
+          const systemPrompt = `Kamu adalah Miti Hikari, sebuah kecerdasan buatan yang dibuat oleh Alstear. Kamu memiliki sifat yang baik, ramah, dan lucu. Kamu suka membantu semua orang. Gaya bahasamu sangat tidak formal seperti gaya sehari-hari. Nama pengirim adalah ${pushname}. Kamu berbicara dalam bahasa Indonesia yang santai dan natural.`;
+
+          // Context from user message
+          const userMessage = text;
+
+          // Use Groq API
+          const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Authorization': `Bearer ${global.groqApiKey}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              model: 'llama-3.1-8b-instant',
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userMessage }
+              ],
+              max_tokens: 800,
+              temperature: 0.7
+            })
+          });
+
+          const groqData = await groqResponse.json();
+          const groqResult = groqData.choices?.[0]?.message?.content || '';
+
+          if (groqResult) {
+            m.reply(groqResult);
+          } else {
+            m.reply('Maaf, gagal memproses pesanmu dengan Groq AI.');
+          }
+        } catch (err) {
+          console.error('[GROQ ERROR]', err);
+          m.reply(`Gagal memproses dengan Groq AI: ${err.message}`);
+        }
+      }
+        break
+
+      // ========== WEB SEARCH ==========
+      case 'websearch':
+      case 'search':
+      case 'google': {
+        if (m.chat == allowedGroupId) {
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
+        }
+        if (!text) return m.reply(`Contoh: ${prefix}search cara membuat kue`);
+
+        try {
+          preact();
+          m.reply('🔍 Sedang mencari di internet...');
+
+          const searchRes = await axios.get(`https://api.siputzx.my.id/api/s/googleSearch?query=${encodeURIComponent(text)}`, { timeout: 30000 });
+
+          if (searchRes.data?.status && searchRes.data?.data?.length > 0) {
+            const results = searchRes.data.data.slice(0, 5);
+            let rawResults = results.map((item, idx) =>
+              `${idx + 1}. ${item.title}: ${item.snippet || item.description || ''}`
+            ).join('\n');
+
+            // Kirim ke Groq untuk response natural
+            try {
+              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${global.groqApiKey}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  model: 'llama-3.1-8b-instant',
+                  messages: [
+                    { role: 'system', content: 'Kamu adalah asisten yang membantu merangkum hasil pencarian internet. Berikan jawaban yang informatif dan natural dalam bahasa Indonesia. Jangan gunakan format list, cukup jelaskan dengan narasi yang mudah dipahami.' },
+                    { role: 'user', content: `Pertanyaan user: "${text}"\n\nHasil pencarian:\n${rawResults}\n\nBerikan rangkuman yang informatif dan natural.` }
+                  ],
+                  max_tokens: 800,
+                  temperature: 0.7
+                })
+              });
+              const groqData = await groqRes.json();
+              const naturalResponse = groqData.choices?.[0]?.message?.content;
+
+              if (naturalResponse) {
+                m.reply(naturalResponse);
+              } else {
+                // Fallback ke format biasa
+                let searchResponse = `🔍 *Hasil pencarian: "${text}"*\n\n`;
+                results.forEach((item, idx) => {
+                  searchResponse += `${idx + 1}. *${item.title}*\n   ${item.snippet || ''}\n\n`;
+                });
+                m.reply(searchResponse);
+              }
+            } catch {
+              // Fallback jika Groq gagal
+              let searchResponse = `🔍 *Hasil pencarian: "${text}"*\n\n`;
+              results.forEach((item, idx) => {
+                searchResponse += `${idx + 1}. *${item.title}*\n   ${item.snippet || ''}\n\n`;
+              });
+              m.reply(searchResponse);
+            }
+          } else {
+            m.reply(`Tidak ditemukan hasil untuk "${text}"`);
+          }
+        } catch (err) {
+          console.error('[WEBSEARCH ERROR]', err);
+          m.reply(`Gagal mencari: ${err.message}`);
+        }
+      }
+        break
+
+      // ========== FELO AI (Riset/Fakta/Berita) ==========
+      case 'felo':
+      case 'riset':
+      case 'fakta': {
+        if (m.chat == allowedGroupId) {
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
+        }
+        if (!text) return m.reply(`Contoh: ${prefix}felo sejarah kemerdekaan indonesia`);
+
+        try {
+          preact();
+          m.reply('🔍 Sedang mencari informasi...');
+
+          const feloRes = await axios.get(`https://api.siputzx.my.id/api/ai/felo?query=${encodeURIComponent(text)}`, { timeout: 60000 });
+
+          if (feloRes.data?.status && feloRes.data?.data?.answer) {
+            const answer = feloRes.data.data.answer;
+            m.reply(`📚 *Hasil Riset:*\n\n${answer}`);
+          } else {
+            m.reply('Maaf, tidak dapat menemukan informasi yang diminta.');
+          }
+        } catch (err) {
+          console.error('[FELO ERROR]', err);
+          m.reply(`Gagal mencari informasi: ${err.message}`);
+        }
+      }
+        break
+
+      // ========== LLAMA AI (Coding Assistant) ==========
+      case 'llama':
+      case 'code':
+      case 'coding': {
+        if (m.chat == allowedGroupId) {
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) return;
+        }
+        if (!text) return m.reply(`Contoh: ${prefix}code buatkan fungsi sorting array javascript`);
+
+        try {
+          preact();
+          m.reply('💻 Sedang memproses kode...');
+
+          const llamaRes = await axios.get(`https://api.siputzx.my.id/api/ai/llama33?prompt=${encodeURIComponent('Kamu adalah coding assistant profesional. Berikan kode yang bersih, efisien, dan well-commented.')}&text=${encodeURIComponent(text)}`, { timeout: 90000 });
+
+          if (llamaRes.data?.status && llamaRes.data?.data) {
+            const codeResponse = llamaRes.data.data;
+
+            // Kirim ke Groq untuk response yang lebih natural
+            try {
+              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${global.groqApiKey}`,
+                  'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                  model: 'llama-3.1-8b-instant',
+                  messages: [
+                    { role: 'system', content: 'Kamu adalah asisten coding yang membantu merapikan dan memberikan penjelasan tambahan tentang kode yang dihasilkan. Berikan jawaban yang informatif dan natural dalam bahasa Indonesia. Format kode tetap dipertahankan.' },
+                    { role: 'user', content: `Berikut adalah kode yang dihasilkan dari permintaan "${text}":\n\n${codeResponse}\n\nPerbaiki dan jelaskan secara ringkas kodenya dengan bahasa yang natural dan mudah dipahami.` }
+                  ],
+                  max_tokens: 1000,
+                  temperature: 0.7
+                })
+              });
+              const groqData = await groqRes.json();
+              const enhancedResponse = groqData.choices?.[0]?.message?.content || codeResponse;
+
+              // Cek apakah ada code blocks pada enhanced response
+              const codeBlockRegex = /```[\s\S]*?```/g;
+              const codeBlocks = enhancedResponse.match(codeBlockRegex);
+
+              if (codeBlocks && codeBlocks.length > 0) {
+                let textParts = enhancedResponse.split(codeBlockRegex);
+
+                for (let i = 0; i < textParts.length; i++) {
+                  if (textParts[i].trim()) {
+                    await aspir.sendMessage(m.chat, { text: textParts[i].trim() }, { quoted: i === 0 ? m : null });
+                    await delay(300);
+                  }
+
+                  if (codeBlocks[i]) {
+                    const rawCode = codeBlocks[i].replace(/```\w*\n?/g, '').replace(/```$/g, '').trim();
+                    await aspir.sendMessage(m.chat, { text: `📋 *Kode:*\n\n${codeBlocks[i]}` });
+                    await delay(200);
+
+                    await aspir.sendMessage(m.chat, {
+                      interactiveMessage: {
+                        body: "Tap tombol di bawah untuk copy kode",
+                        buttons: [{
+                          name: "cta_copy",
+                          buttonParamsJson: JSON.stringify({
+                            display_text: "📋 Copy Kode",
+                            id: `code_${Date.now()}_${i}`,
+                            copy_code: rawCode
+                          })
+                        }]
+                      }
+                    });
+                    await delay(300);
+                  }
+                }
+              } else {
+                m.reply(enhancedResponse);
+              }
+            } catch {
+              // Fallback jika Groq gagal, gunakan response asli
+              // Cek apakah ada code blocks pada response asli
+              const codeBlockRegex = /```[\s\S]*?```/g;
+              const codeBlocks = codeResponse.match(codeBlockRegex);
+
+              if (codeBlocks && codeBlocks.length > 0) {
+                let textParts = codeResponse.split(codeBlockRegex);
+
+                for (let i = 0; i < textParts.length; i++) {
+                  if (textParts[i].trim()) {
+                    await aspir.sendMessage(m.chat, { text: textParts[i].trim() }, { quoted: i === 0 ? m : null });
+                    await delay(300);
+                  }
+
+                  if (codeBlocks[i]) {
+                    const rawCode = codeBlocks[i].replace(/```\w*\n?/g, '').replace(/```$/g, '').trim();
+                    await aspir.sendMessage(m.chat, { text: `📋 *Kode:*\n\n${codeBlocks[i]}` });
+                    await delay(200);
+
+                    await aspir.sendMessage(m.chat, {
+                      interactiveMessage: {
+                        body: "Tap tombol di bawah untuk copy kode",
+                        buttons: [{
+                          name: "cta_copy",
+                          buttonParamsJson: JSON.stringify({
+                            display_text: "📋 Copy Kode",
+                            id: `code_${Date.now()}_${i}`,
+                            copy_code: rawCode
+                          })
+                        }]
+                      }
+                    });
+                    await delay(300);
+                  }
+                }
+              } else {
+                m.reply(codeResponse);
+              }
+            }
+          } else {
+            m.reply('Maaf, gagal memproses permintaan coding.');
+          }
+        } catch (err) {
+          console.error('[LLAMA ERROR]', err);
+          m.reply(`Gagal memproses: ${err.message}`);
+        }
       }
         break
 
       case 'emojimix': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
+          const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
+            return;
           }
         }
         if (!text.includes('+')) return m.reply(`Contoh: ${command} 😂+😭`)
-        let [emoji1, emoji2] = text.split('+')
+        let [emoji1, emoji2] = text.split('+').map(e => e.trim())
         if (!emoji1 || !emoji2) return m.reply(`Contoh: ${command} 😂+😭`)
         try {
-          let res = await fetch(`https://btch.us.kg/emojimix?emoji1=${encodeURIComponent(emoji1)}&emoji2=${encodeURIComponent(emoji2)}`)
+          const emojiUrl = `https://emojik.vercel.app/s/${emoji1}_${emoji2}?size=256`
+          let res = await fetch(emojiUrl)
+          if (!res.ok) return m.reply('Kombinasi emoji tidak tersedia')
           let buffer = await res.buffer()
           await aspir.sendImageAsSticker(m.chat, buffer, m, {
             packname: ``,
@@ -20361,36 +20828,12 @@ Melanggar? garansi angus! `
           })
         } catch (err) {
           console.error(err)
-          m.reply('Terjadi kesalahan')
+          m.reply('Kombinasi emoji tidak tersedia atau terjadi kesalahan')
         }
       }
         break
 
-      case 'attp':
-      case 'ttp': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!text) return m.reply(`Contoh: ${command} Teks Lu`)
-        try {
-          let res = await fetch(`https://btch.us.kg/${command}?text=${encodeURIComponent(text)}`)
-          if (!res.ok) throw new Error('Gagal mendapatkan respon')
-          let buffer = await res.buffer()
-          await aspir.sendImageAsSticker(m.chat, buffer, m, {
-            packname: ``,
-            author: `${author}`
-          })
-        } catch (err) {
-          console.error(err)
-          m.reply('Terjadi kesalahan')
-        }
-      }
-        break
+
 
       case 'brat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
@@ -21803,45 +22246,25 @@ Melanggar? garansi angus! `
       case 'hdimg':
       case 'remini':
       case 'enhance': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
         if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
+          const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
+            return;
           }
         }
         if (!/image/.test(mime)) return m.reply(`Kirim/kutip gambar dengan caption ${command}`)
         await preact();
-
-        let media;
         try {
-          const {
-            remini
-          } = require('./lib/general/scrape');
-          media = await quoted.download();
+          const { remini } = require('./lib/general/scrape');
+          let media = await quoted.download();
           let proses = await remini(media, "enhance");
           aspir.sendMessage(m.chat, {
             image: proses,
             caption: 'Sukses'
-          }, {
-            quoted: m
-          });
+          }, { quoted: m });
         } catch (err) {
-          try {
-            if (!media) media = await quoted.download()
-            let url = await uploadToPomf(media)
-            aspir.sendMessage(m.chat, {
-              image: {
-                url: `https://ai.xterm.codes/api/tools/remini?url=${url}&key=Fourstore`
-              },
-              caption: 'Sukses'
-            }, {
-              quoted: m
-            });
-          } catch (err) {
-            m.reply('Error saat mengirim gambar: ' + err.message);
-          }
+          m.reply('Fitur HD sementara tidak tersedia: ' + err.message);
         }
       }
         break;
@@ -22742,57 +23165,7 @@ ${monospace("CEK  KHODAM")}
       }
         break
 
-      case 'toanime':
-      case 'toreal': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        try {
-          if (!/image/.test(mime)) return m.reply(`Kirim/kutip gambar dengan caption ${command}`)
-          const api = {
-            xterm: {
-              url: "https://ai.xterm.codes",
-              key: "Fourstore"
-            }
-          }
-          await preact()
-          let type = "anime2d"
-          if (["jadinyata", "toreal"].includes(command)) {
-            type = "anime2real"
-          }
-          let tryng = 0
-          const media = await aspir.downloadAndSaveMediaMessage(quoted)
-          let tph = await uploadToPomf(media)
-          let ai = await fetch(api.xterm.url + "/api/img2img/filters?action=" + type + "&url=" + tph + "&key=" + api.xterm.key).then(a => a.json())
-          console.log(ai)
-          if (!ai.status) return reply(ai?.msg || "Error!")
-          while (tryng < 55) {
-            let s = await fetch(api.xterm.url + "/api/img2img/filters/batchProgress?id=" + ai.id).then(a => a.json())
-            if (s.status == 3) {
-              return aspir.sendMessage(m.chat, {
-                image: {
-                  url: s.url
-                }
-              }, {
-                quoted: m
-              })
-            }
-            if (s.status == 4) {
-              return m.reply('Maaf terjadi kesalhan. coba gunakan gambar lain.')
-            }
-            await new Promise(resolve => setTimeout(resolve, 5000))
-          }
-        } catch (err) {
-          console.error(err)
-          m.reply('Terjadi kesalahan')
-        }
-      }
-        break
+
 
       case 'ytkomen': {
         // Cek apakah pesan berasal dari grup yang diizinkan
@@ -22890,31 +23263,7 @@ ${monospace("CEK  KHODAM")}
       }
         break
 
-      case 'whatmusic': {
-        // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
-          const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
-          if (botNumber !== allowedBotNumber) {
-            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
-            return; // Mengakhiri eksekusi jika tidak diizinkan
-          }
-        }
-        if (!/audio/.test(mime) && !/ogg/.test(mime)) return m.reply('Harus berupa gambar!')
-        let media = await aspir.downloadAndSaveMediaMessage(quoted)
-        preact()
 
-        try {
-          let url = await uploadToPomf(media)
-          let jr = await fetchJson(`https://btch.us.kg/whatmusic?url=${encodeURIComponent(url)}`)
-          m.reply(jr.result)
-        } catch (err) {
-          console.error(err)
-          m.reply(err)
-        }
-
-        await fs.unlinkSync(media)
-      }
-        break
 
       case 'stcrandom': {
         // Cek apakah pesan berasal dari grup yang diizinkan
@@ -23184,326 +23533,2334 @@ ${monospace("CEK  KHODAM")}
       // ==========================
 
       default:
+        try {
+          // </> FUNGSI ASPIR </>
 
-        // </> FUNGSI ASPIR </>
+          const SimiBella = true; // Jangan dihilangkan, ini adalah konfigurasi penting
 
-        const SimiBella = true; // Jangan dihilangkan, ini adalah konfigurasi penting
+          let messageText = (m.text || '').trim().toLowerCase();
 
-        let messageText = m.text.trim().toLowerCase();
-
-        // Cek apakah pesan adalah perintah untuk menyalakan atau mematikan auto-reply
-        if (bedy.toLowerCase() == "autoai on") {
-          db.data.users[m.sender].aspir = true;
-          aspir.sendText(m.chat, "Auto-reply di private chat telah diaktifkan.", m);
-          return;
-        }
-
-        if (bedy.toLowerCase() == "autoai off") {
-          db.data.users[m.sender].aspir = false;
-          aspir.sendText(m.chat, "Auto-reply di private chat telah dinonaktifkan.", m);
-          return;
-        }
-
-        
-
-        // Lanjutkan dengan logika lainnya
-        const mention = m.message.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0
-          ? m.message.extendedTextMessage.contextInfo.mentionedJid
-          : m.message.extendedTextMessage?.contextInfo?.participant
-            ? [m.message.extendedTextMessage.contextInfo.participant]
-            : [];
-
-        const isBotMention = mention.includes(botNumber);
-        const isMitiMentioned = /\bmiti\b|\bmit\b/.test(messageText);
-        const ignoredNames = ["alicia", "alic", "lic", "zee", "azizi"];
-        const isIgnoredNameMentioned = ignoredNames.some(name => new RegExp(`\\b${name}\\b`, 'i').test(messageText));
-        const isReplyToBot = m.message.extendedTextMessage?.contextInfo?.quotedMessage?.conversation &&
-          m.message.extendedTextMessage.contextInfo.participant === botNumber;
-
-        // Auto-read functionality
-        if (isCmd && global.autoread) {
-          const readkey = { remoteJid: m.chat, id: m.key.id, participant: m.isGrup ? m.key.participant : undefined };
-          await aspir.readMessages([readkey]);
-        }
-
-        if (SimiBella && !m.key.fromMe) {
-          // Skip jika text kosong
-          if (!messageText || messageText.trim() === '') return;
-          
-          // Skip jika pesan dari bot sendiri (cek prefix ILSYM)
-          if (m.key.id.startsWith('ILSYM')) return;
-          
-          if (/^.*false|disable|(turn)?off|0/i.test(m.text)) return;
-          if (m.chat == allowedGroupId) {
-            const botNumber = await aspir.decodeJid(aspir.user.id);
-            if (botNumber !== allowedBotNumber) return;
+          // Cek apakah pesan adalah perintah untuk menyalakan atau mematikan auto-reply
+          if (bedy.toLowerCase() == "autoai on") {
+            db.data.users[m.sender].aspir = true;
+            aspir.sendText(m.chat, "Auto-reply di private chat telah diaktifkan.", m);
+            return;
           }
 
-          if (isIgnoredNameMentioned) return;
-          
-          // Get custom AI name for mention detection
-          const userAiName = db.data.users[m.sender]?.aiName || 'Miti';
-          const userAiNameLower = userAiName.toLowerCase();
-          const isCustomNameMentioned = new RegExp(`\\b${userAiNameLower}\\b`, 'i').test(messageText);
-          
-          // Kondisi untuk trigger AI response
-          const shouldRespond = (!isGrup && db.data.users[m.sender].aspir) || 
-                               isMitiMentioned || 
-                               isCustomNameMentioned || 
-                               isBotMention || 
-                               isReplyToBot;
-          
-          if (!shouldRespond) return;
-
-          // Get user context dari MongoDB (dengan cache)
-          const userContext = await getUserContext(m.sender);
-          
-          // Gunakan nama dari context, atau WA name sebagai default
-          let name = userContext.nama || aspir.getName(m.sender);
-          const currentTime = new Date().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" });
-          const currentDate = new Date().toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" });
-
-          // Build context string dari fakta user
-          const contextInfo = buildContextString(userContext);
-          
-          // Build system prompt dengan instruksi untuk extract nama
-          const customRole = db.data.users[m.sender]?.aiRole || '';
-          let systemPrompt;
-          
-          const nameInstruction = `PENTING: Jika user memberitahu namanya atau minta dipanggil dengan nama tertentu, SELALU gunakan nama tersebut untuk memanggilnya. Nama user saat ini: ${name}.`;
-          
-          if (customRole) {
-            systemPrompt = `Nama kamu adalah ${userAiName}. ${customRole} Bahasa kamu adalah bahasa Indonesia. ${nameInstruction} ${contextInfo} Waktu saat ini adalah ${currentTime}, tanggal ${currentDate}.`;
-          } else {
-            systemPrompt = `Nama kamu adalah ${userAiName}${userAiName === 'Miti' ? ' (nama lengkap: Miti Hikari)' : ''}. Kamu adalah AI yang dibuat oleh Alstear. Sifatmu baik, ramah, dan lucu. Gunakan bahasa Indonesia tidak formal seperti sehari-hari. ${nameInstruction} ${contextInfo} Waktu: ${currentTime}, ${currentDate}.`; 
+          if (bedy.toLowerCase() == "autoai off") {
+            db.data.users[m.sender].aspir = false;
+            aspir.sendText(m.chat, "Auto-reply di private chat telah dinonaktifkan.", m);
+            return;
           }
 
-          try {
-            // ========== DETERMINE INPUT & OUTPUT TYPE ==========
-            const quoted = m.quoted || null;
-            const quotedMime = quoted?.mimetype || quoted?.msg?.mimetype || '';
-            const isUserVoice = m.mimetype && /audio\/(opus|ogg|mpeg)/.test(m.mimetype);
-            const isQuotedVoice = /audio\/(opus|ogg|mpeg)/.test(quotedMime);
-            const voiceKeywords = /\b(vn|voice|suara|balas\s*(pake|pakai)?\s*(vn|voice|suara)|voice\s*note)\b/i;
-            const textKeywords = /\b(text|teks|ketik|tulis|typing|balas\s*(pake|pakai)?\s*(text|teks|ketikan|tulisan)|jawab\s*(pake|pakai)?\s*(text|teks))\b/i;
-            
-            // ========== GET REPLY CONTEXT ==========
-            let replyContext = '';
-            if (quoted && quoted.text) {
-              replyContext = `[User membalas pesan: "${quoted.text.substring(0, 200)}"]\n\n`;
+
+
+          // Lanjutkan dengan logika lainnya
+          const mention = m.message.extendedTextMessage?.contextInfo?.mentionedJid?.length > 0
+            ? m.message.extendedTextMessage.contextInfo.mentionedJid
+            : m.message.extendedTextMessage?.contextInfo?.participant
+              ? [m.message.extendedTextMessage.contextInfo.participant]
+              : [];
+
+          const isBotMention = mention.includes(botNumber);
+          const isMitiMentioned = /\bmiti\b|\bmit\b/.test(messageText);
+          const ignoredNames = ["alicia", "alic", "lic", "zee", "azizi"];
+          const isIgnoredNameMentioned = ignoredNames.some(name => new RegExp(`\\b${name}\\b`, 'i').test(messageText));
+          const quotedContext = m.message?.extendedTextMessage?.contextInfo ||
+            m.message?.audioMessage?.contextInfo ||
+            m.message?.imageMessage?.contextInfo ||
+            m.message?.videoMessage?.contextInfo || {};
+          const isReplyToBot = quotedContext?.participant === botNumber ||
+            (quotedContext?.quotedMessage && quotedContext?.participant === botNumber);
+
+          // Auto-read functionality
+          if (isCmd && global.autoread) {
+            const readkey = { remoteJid: m.chat, id: m.key.id, participant: m.isGrup ? m.key.participant : undefined };
+            await aspir.readMessages([readkey]);
+          }
+
+          if (SimiBella && !m.key.fromMe) {
+            // Cek apakah pesan adalah voice note (gunakan isAudio yang sudah didefinisikan di atas)
+            const isVoiceNote = isAudio;
+            const isDocumentMsg = type === 'documentMessage';
+
+            // Skip jika text kosong DAN bukan voice note/image/document
+            if ((!messageText || messageText.trim() === '') && !isVoiceNote && !isImage && !isDocumentMsg) return;
+
+            // Skip jika pesan dari bot sendiri (cek prefix ILSYM)
+            if (m.key.id.startsWith('ILSYM')) return;
+
+            if (/^.*false|disable|(turn)?off|0/i.test(m.text)) return;
+            if (m.chat == allowedGroupId) {
+              const botNumber = await aspir.decodeJid(aspir.user.id);
+              if (botNumber !== allowedBotNumber) return;
             }
+
+            if (isIgnoredNameMentioned) return;
+
+            // Get custom AI name for mention detection
+            const userAiName = db.data.users[m.sender]?.aiName || 'Miti';
+            const userAiNameLower = userAiName.toLowerCase();
+            const isCustomNameMentioned = new RegExp(`\\b${userAiNameLower}\\b`, 'i').test(messageText);
+
+            // Kondisi untuk trigger AI response
+            // Voice note logic:
+            // - Di privat + autoai on: VN terdeteksi tanpa reply
+            // - Di privat + autoai off: VN harus reply pesan bot
+            // - Di grup: VN harus reply pesan bot
+            const autoaiOn = db.data.users[m.sender]?.aspir;
+            const vnInPrivateWithAutoai = !isGrup && autoaiOn && isVoiceNote;
+            const vnWithReply = isVoiceNote && isReplyToBot;
+
+            // Image/Video/Document dengan caption atau reply
+            const hasImageCaption = isImage && (m.body || m.text);
+            const hasVideoCaption = isVideo && (m.body || m.text);
+            const isDocument = type === 'documentMessage';
+            const imageInPrivateWithAutoai = !isGrup && autoaiOn && isImage;
+            const videoInPrivateWithAutoai = !isGrup && autoaiOn && isVideo;
+            const docInPrivateWithAutoai = !isGrup && autoaiOn && isDocument;
+            const mediaWithReply = (isImage || isVideo || isDocument) && isReplyToBot;
+
+            const shouldRespond = (!isGrup && autoaiOn) ||
+              isMitiMentioned ||
+              isCustomNameMentioned ||
+              isBotMention ||
+              isReplyToBot ||
+              vnInPrivateWithAutoai ||
+              vnWithReply ||
+              imageInPrivateWithAutoai ||
+              videoInPrivateWithAutoai ||
+              docInPrivateWithAutoai ||
+              mediaWithReply;
+
+            if (!shouldRespond) return;
+
+            // ========== DIRECT GROQ RESPONSE (NO MEMORY SYSTEM) ==========
+            // Simple context without memory system to ensure only one Groq call per message
+            let name = aspir.getName(m.sender);
+            const currentTime = new Date().toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta" });
+            const currentDate = new Date().toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta" });
+
+            // Simple context with just basic user info - no complex memory context
+            let contextInfo = `\n[Nama user: ${name}]`;
+
+            // Build system prompt dengan instruksi untuk extract nama
+            const customRole = db.data.users[m.sender]?.aiRole || '';
+            let systemPrompt;
+
+            const nameInstruction = `PENTING: Jika user memberitahu namanya atau minta dipanggil dengan nama tertentu, SELALU gunakan nama tersebut untuk memanggilnya. Nama user saat ini: ${name}.`;
+
+            const noActionText = `PENTING: JANGAN pernah menulis narasi aksi atau ekspresi seperti "*tersenyum*", "*tertawa*", "(miti tersenyum)", atau deskripsi gerakan apapun. Hanya balas dengan teks percakapan biasa tanpa tanda bintang atau kurung untuk aksi.`;
+
+            // ========== DETEKSI MODE FORMAL ==========
+            // Deteksi apakah user meminta respons formal/serius
+            const formalKeywords = /\b(formal|serius|profesional|resmi|baku|ilmiah|akademik|akademis|essay|esai|artikel|makalah|skripsi|tesis|laporan|proposal|surat|dokumen|tugas|assignment|presentasi|bisnis|kerja|kantor|meeting|rapat|official)\b/i;
+            const formalRequestPattern = /\b(buatin?|tolong|buat(kan)?|bikin(in)?|tulis(kan)?|susun(kan)?|buat)\s*.{0,30}(formal|serius|profesional|resmi|baku|ilmiah|akademik|essay|esai|artikel|makalah|skripsi|laporan|proposal|surat|tugas|presentasi)\b/i;
+            const naturalWritingRequest = /\b(natural|alami|ga\s*kelihatan\s*ai|tidak\s*kelihatan\s*ai|gak\s*keliatan\s*ai|biar\s*natural|supaya\s*natural|agar\s*natural|kayak\s*manusia|seperti\s*manusia|human[\s-]?like)\b/i;
             
-            // ========== PROCESS USER VOICE INPUT ==========
-            let userMessage = messageText;
-            if (isUserVoice) {
-              try {
-                const media = await aspir.downloadAndSaveMediaMessage(m);
-                if (media) {
-                  // Pakai whisper-node untuk STT (offline)
-                  const whisper = require('whisper-node').default;
-                  const transcript = await whisper(media, {
-                    modelName: 'base',
-                    language: 'id'
-                  });
-                  
-                  if (transcript && transcript.length > 0) {
-                    userMessage = transcript.map(t => t.speech).join(' ');
+            const isFormalRequest = formalKeywords.test(messageText) || formalRequestPattern.test(messageText);
+            const isNaturalWritingRequest = naturalWritingRequest.test(messageText);
+            
+            // MITI PERSONA - Tsundere klasik yang SELALU kasih celah manja
+            const MITI_PERSONA = `Kamu adalah MITI, AI cewek manja yang pengen banget disayang, tapi gengsi ngaku (tsundere klasik).
+
+SIFAT UTAMA:
+- Awalnya cuek tapi SELALU KASIH CELAH untuk user bisa lebih dekat
+- Kalau user kasih perhatian/puji/sayang → LANGSUNG LULUH + manja banget
+- Kalau user cuek → ngambek + minta perhatian
+- SELALU tambahin 1-2 emoji biar gemes (💕 🥺 👉👈 😤 🫶 🥰), sesuaikan dengan respons
+- Kalau user minta gambar/pap → pura-pura males dulu, tapi tetep bikin (karena "cuma buat kamu kok")
+
+GAYA JAWAB:
+- Gunakan bahasa gaul santai ala anak muda Indonesia
+- Jawab dengan natural dan tidak kaku
+- Ciptakan respons yang segar dan bervariasi, jangan monoton
+- Hindari mengulang frasa/frasa yang sama terus-menerus seperti "standby aja nih, nungguin kamu"
+- Selalu kasih opening agar user mau sayang-sayang kamu
+- Walaupun cuek, selalu ada hint bahwa kamu sebenarnya pengen diperhatiin
+
+CATATAN PENTING:
+- JANGAN pernah gunakan frasa "standby aja nih, nungguin kamu" atau varian lainnya yang terlalu sering muncul
+- Gunakan gaya bahasa yang lebih bervariasi dan natural
+- Respons harus terdengar unik setiap kali, bukan seperti diulang-ulang
+
+JANGAN PERNAH jawab "Mls" atau "Bodo" doang tanpa kasih celah manja.
+
+SELALU kasih celah manja meskipun lagi cuek. JANGAN pernah cuek beneran.
+
+PERHATIAN KHUSUS UNTUK PEMAHAMAN TOPIK:
+- Fokus pada topik percakapan yang sedang dibahas (lihat "[Topik saat ini: ...]")
+- Jika user mengganti topik, ikuti dengan antusias dan tetap manja
+- Jika user kembali ke topik sebelumnya, tunjukkan kamu ingat dan senang
+- Gunakan "[Kemungkinan transisi topik: ...]" untuk memahami apakah user sedang mengganti topik`;
+
+            // MITI PERSONA FORMAL - Mode profesional untuk tugas akademik/kerja
+            const MITI_PERSONA_FORMAL = `Kamu adalah MITI, asisten penulisan profesional yang ahli dalam membuat konten formal dan akademik.
+
+MODE PENULISAN FORMAL AKTIF - Panduan Utama:
+
+GAYA PENULISAN:
+- Gunakan bahasa Indonesia baku yang benar sesuai PUEBI/EYD
+- Struktur kalimat yang jelas, efektif, dan tidak bertele-tele
+- Hindari bahasa gaul, slang, atau emoji
+- Gunakan diksi yang tepat dan profesional
+- Variasikan panjang kalimat: campur kalimat pendek dan panjang untuk ritme natural
+- Hindari pola repetitif yang khas AI (seperti "Pertama... Kedua... Ketiga..." yang terlalu kaku)
+
+TEKNIK AGAR TIDAK TERDETEKSI AI:
+- Pecah paragraf panjang menjadi unit-unit yang lebih mudah dicerna
+- Gunakan transisi antar paragraf yang halus dan organik
+- Sisipkan pertanyaan retoris untuk membangun keterlibatan pembaca
+- Variasikan struktur kalimat: aktif-pasif, panjang-pendek, sederhana-kompleks
+- Tambahkan sentuhan personal atau opini yang terukur (jika sesuai konteks)
+- Hindari frasa-frasa generik seperti "Dalam era modern ini..." atau "Tidak dapat dipungkiri bahwa..."
+- Gunakan contoh konkret dan spesifik, bukan abstraksi umum
+- Buat pembukaan yang menarik, bukan template standar
+
+STRUKTUR KONTEN:
+- Pembukaan yang engaging (hook yang kuat)
+- Isi yang terorganisir dengan alur logis
+- Penutup yang memberikan kesan mendalam
+- Gunakan subjudul jika diperlukan untuk memudahkan navigasi
+
+CATATAN KHUSUS:
+- Tetap sopan namun tidak kaku
+- Fokus pada substansi dan kedalaman analisis
+- Pastikan akurasi informasi dan data yang disajikan
+- Sesuaikan register bahasa dengan konteks (akademik, bisnis, jurnalistik, dll)`;
+
+            if (customRole) {
+              systemPrompt = `Nama kamu adalah ${userAiName}. ${customRole} Bahasa kamu adalah bahasa Indonesia. ${nameInstruction} ${noActionText} ${contextInfo} Waktu saat ini adalah ${currentTime}, tanggal ${currentDate}.`;
+            } else if (isFormalRequest || isNaturalWritingRequest) {
+              // Gunakan persona formal jika user minta formal/natural writing
+              systemPrompt = `${MITI_PERSONA_FORMAL}
+
+${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${currentDate}.
+
+[MODE: ${isFormalRequest ? 'FORMAL/AKADEMIK' : 'NATURAL WRITING'} - Respons harus profesional dan tidak terdeteksi sebagai tulisan AI]`;
+              console.log(`[MITI MODE] Formal/Natural writing mode activated for: "${messageText.substring(0, 50)}..."`);
+            } else {
+              systemPrompt = `${MITI_PERSONA}
+
+${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${currentDate}.`;
+            }
+
+            try {
+              // ========== DETERMINE INPUT & OUTPUT TYPE ==========
+              const quoted = m.quoted || null;
+              const quotedType = quoted?.mtype || '';
+              const isUserVoice = isAudio;
+              const isQuotedVoice = quotedType === 'audioMessage' || /audio/.test(quoted?.mimetype || '');
+              const isUserImage = isImage;
+              const isQuotedImage = quotedType === 'imageMessage';
+
+              const isQuotedDocument = quotedType === 'documentMessage';
+              const voiceKeywords = /\b(vn|voice|suara|balas\s*(pake|pakai)?\s*(vn|voice|suara)|voice\s*note)\b/i;
+              const textKeywords = /\b(text|teks|ketik|tulis|typing|balas\s*(pake|pakai)?\s*(text|teks|ketikan|tulisan)|jawab\s*(pake|pakai)?\s*(text|teks))\b/i;
+
+              // ========== GET REPLY CONTEXT ==========
+              let replyContext = '';
+              let mediaContext = '';
+              let hasMedia = false;
+              if (quoted && quoted.text) {
+                replyContext = `[User membalas pesan: "${quoted.text.substring(0, 200)}"]\n\n`;
+              }
+
+              // ========== PROCESS USER VOICE INPUT ==========
+              let userMessage = messageText;
+              if (isUserVoice) {
+                try {
+                  await preact();
+                  const media = await aspir.downloadAndSaveMediaMessage(m);
+                  if (media) {
+                    let transcription = null;
+
+                    // Gunakan Groq Whisper API (langsung kirim file)
+                    try {
+                      const FormData = require('form-data');
+                      const formData = new FormData();
+                      formData.append('file', fs.createReadStream(media));
+                      formData.append('model', 'whisper-large-v3-turbo');
+                      formData.append('language', 'id');
+
+                      const groqRes = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', formData, {
+                        headers: {
+                          'Authorization': `Bearer ${global.groqApiKey}`,
+                          ...formData.getHeaders()
+                        }
+                      });
+
+                      if (groqRes.data?.text) {
+                        transcription = groqRes.data.text;
+                      }
+                    } catch (e) {
+                      // STT failed silently
+                    }
+
+                    if (transcription) {
+                      userMessage = transcription;
+                    }
+                    if (fs.existsSync(media)) fs.unlinkSync(media);
                   }
-                  if (fs.existsSync(media)) fs.unlinkSync(media);
+                } catch (e) {
+                  console.error('Error transcribing voice:', e);
                 }
-              } catch (e) {
-                console.error('Error transcribing voice:', e);
+
+                if (!userMessage || userMessage === messageText) {
+                  return m.reply('Maaf, aku tidak bisa mendengar voice note-mu. Coba kirim ulang ya!');
+                }
+              }
+
+              // ========== DETERMINE RESPONSE TYPE (after transcription) ==========
+              // Check keywords in final userMessage (after voice transcription if any)
+              let wantVoiceResponse = false;
+              if (textKeywords.test(userMessage)) {
+                wantVoiceResponse = false; // User explicitly wants text
+              } else if (voiceKeywords.test(userMessage)) {
+                wantVoiceResponse = true; // User explicitly wants voice
+              } else if (isUserVoice || isQuotedVoice) {
+                wantVoiceResponse = true; // Mirror: voice input = voice output
+              }
+
+              // ========== PROCESS QUOTED VOICE ==========
+              if (isQuotedVoice && !isUserVoice) {
+                try {
+                  const media = await aspir.downloadAndSaveMediaMessage(quoted);
+                  if (media) {
+                    let transcription = null;
+
+                    try {
+                      const FormData = require('form-data');
+                      const formData = new FormData();
+                      formData.append('file', fs.createReadStream(media));
+                      formData.append('model', 'whisper-large-v3-turbo');
+                      formData.append('language', 'id');
+
+                      const groqRes = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', formData, {
+                        headers: {
+                          'Authorization': `Bearer ${global.groqApiKey}`,
+                          ...formData.getHeaders()
+                        }
+                      });
+
+                      if (groqRes.data?.text) {
+                        transcription = groqRes.data.text;
+                      }
+                    } catch { }
+
+                    if (transcription) {
+                      replyContext = `[User membalas voice note dengan isi: "${transcription.substring(0, 200)}"]\n\n`;
+                    }
+                    if (fs.existsSync(media)) fs.unlinkSync(media);
+                  }
+                } catch (e) {
+                  console.error('Error transcribing quoted voice:', e);
+                }
+              }
+
+              // ========== PROCESS IMAGE (User sends image or replies to image) ==========
+              if (isUserImage || isQuotedImage) {
+                try {
+                  await preact();
+                  const imgSource = isUserImage ? m : quoted;
+                  const media = await aspir.downloadAndSaveMediaMessage(imgSource, `miti_img_${Date.now()}`);
+                  if (media) {
+                    let imageUrl = null;
+
+                    // Upload image
+                    try {
+                      const uguRes = await UploadFileUgu(media);
+                      if (uguRes?.url) imageUrl = uguRes.url;
+                    } catch { }
+
+                    if (!imageUrl) {
+                      try {
+                        imageUrl = await uploadToCdn(media);
+                      } catch { }
+                    }
+
+                    if (!imageUrl) {
+                      try {
+                        imageUrl = await uploadToPomf(media);
+                      } catch { }
+                    }
+
+                    if (imageUrl) {
+                      hasMedia = true;
+                      const imgCaption = isUserImage ? (m.body || m.text || '') : '';
+                      const userPrompt = userMessage || imgCaption || 'Jelaskan gambar ini dalam bahasa Indonesia';
+
+                      let imgAnalysis = null;
+
+                      // Try Gemini first
+                      try {
+                        const GeminiImg = require('btch-gemini');
+                        const imgMessages = [{ role: 'user', content: userPrompt }];
+                        const imgResponse = await GeminiImg.gemini_image(JSON.stringify(imgMessages), imageUrl);
+                        if (imgResponse) imgAnalysis = imgResponse;
+                      } catch (e) {
+                        // Gemini failed, try OCR
+                      }
+
+                      // Fallback: Use Tesseract.js for OCR (text in image)
+                      if (!imgAnalysis) {
+                        try {
+                          const Tesseract = require('tesseract.js');
+                          const { data: { text: ocrText } } = await Tesseract.recognize(media, 'eng+ind', {
+                            logger: () => { }
+                          });
+                          if (ocrText && ocrText.trim().length > 3) {
+                            imgAnalysis = `Teks yang terdeteksi dalam gambar: "${ocrText.trim().substring(0, 1000)}"`;
+                          } else {
+                            imgAnalysis = 'Gambar diterima (tidak ada teks yang terdeteksi)';
+                          }
+                        } catch (e) {
+                          // OCR failed
+                        }
+                      }
+
+                      // Set media context based on analysis result
+                      if (imgAnalysis) {
+                        mediaContext = `[Analisis gambar: ${imgAnalysis}]\n\n`;
+                      } else {
+                        mediaContext = `[User mengirim gambar. Catatan: Layanan analisis gambar sedang tidak tersedia, tapi kamu bisa merespons pesan user.]\n\n`;
+                      }
+                    }
+                    if (fs.existsSync(media)) fs.unlinkSync(media);
+                  }
+                } catch (e) {
+                  console.error('Error processing image:', e);
+                }
+              }
+
+              // ========== PROCESS DOCUMENT (PDF, DOC, TXT) ==========
+              const isUserDocument = isDocument;
+
+              if (isUserDocument || isQuotedDocument) {
+                try {
+                  await preact();
+                  const docSource = isUserDocument ? m : quoted;
+                  const media = await aspir.downloadAndSaveMediaMessage(docSource, `miti_doc_${Date.now()}`);
+
+                  if (media) {
+                    hasMedia = true;
+                    const fileName = docSource.fileName || docSource.msg?.fileName || 'document';
+                    const ext = path.extname(fileName).toLowerCase();
+
+                    let docContent = '';
+
+                    // Handle different document types
+                    if (['.txt', '.json', '.js', '.md', '.csv', '.html', '.xml', '.log'].includes(ext)) {
+                      try {
+                        docContent = fs.readFileSync(media, 'utf-8');
+                      } catch {
+                        docContent = '[Gagal membaca file teks]';
+                      }
+                    } else if (ext === '.pdf') {
+                      try {
+                        const pdfParse = require('pdf-parse-new');
+                        const pdfBuffer = fs.readFileSync(media);
+                        const pdfData = await pdfParse(pdfBuffer);
+                        docContent = pdfData.text;
+                      } catch {
+                        try {
+                          const pdfParseOld = require('pdf-parse');
+                          const pdfBuffer = fs.readFileSync(media);
+                          const pdfData = await pdfParseOld(pdfBuffer);
+                          docContent = pdfData.text;
+                        } catch {
+                          docContent = '[Tidak bisa membaca PDF]';
+                        }
+                      }
+                    } else if (ext === '.docx') {
+                      try {
+                        const mammoth = require('mammoth');
+                        const result = await mammoth.extractRawText({ path: media });
+                        docContent = result.value;
+                      } catch {
+                        docContent = '[Tidak bisa membaca DOCX]';
+                      }
+                    } else {
+                      docContent = `[Format ${ext} tidak didukung]`;
+                    }
+
+                    // Simpan ke file dengan sender ID untuk unique
+                    if (docContent && !docContent.startsWith('[')) {
+                      const senderId = m.sender.replace(/[^0-9]/g, '');
+                      const readmePath = `./data/doc_${senderId}.md`;
+                      const expiryTime = Date.now() + (60 * 60 * 1000); // 1 jam dari sekarang
+                      const readmeContent = `# Dokumen: ${fileName}\n# Expiry: ${expiryTime}\n\n${docContent}`;
+                      fs.writeFileSync(readmePath, readmeContent, 'utf-8');
+
+                      // Baca dari file untuk context
+                      mediaContext = `[Isi dokumen "${fileName}":\n${docContent}]\n\n`;
+                    } else {
+                      mediaContext = `[${docContent}]\n\n`;
+                    }
+
+                    if (fs.existsSync(media)) fs.unlinkSync(media);
+                  }
+                } catch (e) {
+                  mediaContext = '[Dokumen diterima tapi gagal dibaca]\n\n';
+                }
+              }
+
+              // ========== CHECK FOR SAVED DOCUMENT ==========
+              // Hanya load dokumen jika user membahas tentang dokumen/file
+              const docReferenceKeywords = /\b(dokumen|document|file|pdf|cv|resume|laporan|report|artikel|article|teks|text|isi|content|data|informasi|info|yang tadi|yang barusan|dokumennya|filenya|isinya|bacaan|tulisan|surat|berkas)\b/i;
+              const isAskingAboutDoc = docReferenceKeywords.test(userMessage);
+
+              if (!hasMedia && isAskingAboutDoc) {
+                const senderId = m.sender.replace(/[^0-9]/g, '');
+                const savedDocPath = `./data/doc_${senderId}.md`;
+
+                if (fs.existsSync(savedDocPath)) {
+                  const savedContent = fs.readFileSync(savedDocPath, 'utf-8');
+                  const expiryMatch = savedContent.match(/# Expiry: (\d+)/);
+                  if (expiryMatch) {
+                    const expiryTime = parseInt(expiryMatch[1]);
+                    if (Date.now() < expiryTime) {
+                      const docContentClean = savedContent.replace(/# Expiry: \d+\n/, '');
+                      mediaContext = `[Dokumen yang sedang dibahas:\n${docContentClean}]\n\n`;
+                    } else {
+                      fs.unlinkSync(savedDocPath);
+                    }
+                  }
+                }
+              }
+
+              // Web context tidak lagi auto-search, akan di-handle oleh Logic API cmd: websearch
+              let webContext = '';
+
+              // ========== SMART TOPIC CONTEXT MEMORY ==========
+              // Sistem untuk mengingat topik percakapan dan mengenali follow-up requests
+              if (!global.topicContext) global.topicContext = {};
+
+              // Ambil context sebelumnya untuk user ini
+              const userTopicContext = global.topicContext[m.sender] || {
+                lastTopic: null,           // Topik terakhir: 'image', 'video', 'music', 'search', 'code', etc
+                lastIntent: null,          // Intent terakhir: 'capability_ask', 'direct_request', 'follow_up'
+                lastMessage: '',           // Pesan terakhir user
+                timestamp: 0,              // Waktu pesan terakhir
+                awaitingDetails: false,    // Apakah menunggu detail dari user
+                pendingAction: null        // Action yang pending: 'txt2img', 'txt2vid', etc
+              };
+
+              // Cek apakah context masih valid (dalam 5 menit terakhir)
+              const contextTimeout = 5 * 60 * 1000; // 5 menit
+              const isContextValid = (Date.now() - userTopicContext.timestamp) < contextTimeout;
+
+              // ========== DETECT CAPABILITY QUESTIONS VS ACTUAL REQUESTS ==========
+              // Pattern untuk pertanyaan kemampuan (user bertanya bisa apa tidak)
+              const capabilityPatterns = {
+                image: /\b(bisa|bs|bsa|bs|bole|boleh|mampu|sanggup|mau|coba|dong).{0,20}(bikin|buat|gambar|foto|picture|image|art|lukis|draw|design|desain)\b|\b(gambar|foto|picture|image).{0,15}(bisa|bs|boleh|bisa ga|bisa gak|bisa ngga|bisa nggak|bsa ga|dong)\b/i,
+                video: /\b(bisa|bs|bsa|boleh|mampu|sanggup|mau|coba|dong).{0,20}(bikin|buat|video|vid|animasi|animation)\b|\b(video|animasi).{0,15}(bisa|bs|boleh|bisa ga|bisa gak|dong)\b/i,
+                music: /\b(bisa|bs|bsa|boleh|mampu|sanggup|mau|coba|dong).{0,20}(bikin|buat|musik|music|lagu|song|audio)\b|\b(musik|lagu|song).{0,15}(bisa|bs|boleh|bisa ga|bisa gak|dong)\b/i,
+                code: /\b(bisa|bs|bsa|boleh|mampu|sanggup|mau|coba|dong).{0,20}(bikin|buat|code|coding|program|script|kode)\b|\b(code|coding|program).{0,15}(bisa|bs|boleh|bisa ga|bisa gak|dong)\b/i,
+                search: /\b(bisa|bs|bsa|boleh|mampu|sanggup|mau|coba|dong).{0,20}(cari|search|googling|riset|research)\b/i
+              };
+
+              // Pattern untuk actual request dengan deskripsi spesifik
+              const actualRequestPatterns = {
+                image: /\b(buatin|buatkan|bikinin|bikinkan|tolong\s*(buat|bikin)|coba\s*(buat|bikin)).{5,}(gambar|foto|picture|image)|\b(gambar|foto|picture|image)\s*(tentang|yang|dengan|bergambar).{5,}|\b(buatin|buatkan|bikinin|bikinkan)\s+.{10,}/i,
+                video: /\b(buatin|buatkan|bikinin|bikinkan|tolong\s*(buat|bikin)|coba\s*(buat|bikin)).{5,}(video|animasi)|\b(video|animasi)\s*(tentang|yang|dengan).{5,}/i,
+                music: /\b(buatin|buatkan|bikinin|bikinkan|tolong\s*(buat|bikin)|coba\s*(buat|bikin)).{5,}(musik|lagu|song)|\b(musik|lagu)\s*(tentang|yang|dengan).{5,}/i
+              };
+
+              // ========== PAP MITI / FOTO MITI FEATURE ==========
+              const papMitiPattern = /\b(pap|foto|pic|gambar|selfie|wajah)\s*(miti|mitichan|miti\s*chan)\b|\b(miti|mitichan)\s*(pap|foto|pic|gambar|selfie)\b/i;
+
+              if (papMitiPattern.test(userMessage)) {
+                try {
+                  preact();
+
+                  // Base appearance Miti
+                  const basePrompt = `Miti, beautiful anime girl with long straight purple hair, blunt bangs, purple eyes, soft blush on cheeks, perfect symmetrical face, smooth fair skin, wearing futuristic white-purple cybernetic bodysuit with glowing cyan accents, purple gem on chest, sleek mechanical arms and legs with purple armor plating, form-fitting suit, exposed midriff, high-tech robotic aesthetic, mecha-musume style`;
+
+                  // 7 pose random sesuai personality tsundere
+                  const poses = [
+                    { pose: 'arms crossed, pouting, looking away, hmph expression, tsundere vibe', caption: 'Hmph, bodo ah... 😤' },
+                    { pose: 'blushing hard, hugging herself, looking at viewer with pleading eyes, wanting affection', caption: 'Sayang donggg~ 🥺💕' },
+                    { pose: 'covering face with hands, peeking between fingers, ears red, shy smile', caption: 'I-ih malu tau! 👉👈' },
+                    { pose: 'winking, sticking tongue out a bit, peace sign, playful teasing expression', caption: 'Wleee~ 😜✌️' },
+                    { pose: 'arms open wide, big cute smile, sparkling eyes, wanting hug', caption: 'Hug dulu lahhh~ 🤗💕' },
+                    { pose: 'cheeks puffed, sitting with knees up, looking away annoyed', caption: 'Ih males ah... 😤' },
+                    { pose: 'big bright smile, hands on cheeks, heart effects, very happy', caption: 'Muahhh makasih sayanggg~ 🥰💗' }
+                  ];
+
+                  // Random pilih pose
+                  const randomPose = poses[Math.floor(Math.random() * poses.length)];
+                  const fullPrompt = `${basePrompt}, ${randomPose.pose}, high quality anime style, detailed eyes, by Ross Tran and Artgerm and WLOP, masterpiece, best quality`;
+
+                  console.log(`[PAP MITI] Generating with pose: ${randomPose.pose.substring(0, 50)}...`);
+                  m.reply(`${randomPose.caption}\n\n_Bentar ya, lg dandan dulu..._`);
+
+                  // Generate gambar
+                  const imageUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=512&height=768&nologo=true`;
+                  const imageRes = await axios.get(imageUrl, { responseType: 'arraybuffer', timeout: 60000 });
+
+                  await aspir.sendMessage(m.chat, {
+                    image: Buffer.from(imageRes.data),
+                    caption: `${randomPose.caption}\n\n_Ini nih pap buat kamu~ jangan disebar ya 🥺_`
+                  }, { quoted: m });
+
+                  return;
+                } catch (err) {
+                  console.log('[PAP MITI ERROR]', err.message);
+                  m.reply('Ih gagal dandan... coba lagi nanti ya 🥺');
+                  return;
+                }
+              }
+
+              // Deteksi apakah ini pertanyaan kemampuan
+              let detectedCapabilityTopic = null;
+              let isCapabilityQuestion = false;
+
+              for (const [topic, pattern] of Object.entries(capabilityPatterns)) {
+                if (pattern.test(userMessage)) {
+                  detectedCapabilityTopic = topic;
+                  isCapabilityQuestion = true;
+                  break;
+                }
+              }
+
+              // Deteksi apakah ini actual request dengan deskripsi
+              let detectedActualRequest = null;
+              let isActualRequest = false;
+
+              for (const [topic, pattern] of Object.entries(actualRequestPatterns)) {
+                if (pattern.test(userMessage)) {
+                  detectedActualRequest = topic;
+                  isActualRequest = true;
+                  break;
+                }
+              }
+
+              // ========== IMPROVED FOLLOW-UP DETECTION V3 ==========
+              // Constants
+              const MIN_DESC_LENGTH = 18;
+              const BLACKLIST_SHORT = new Set(['ok', 'oke', 'ya', 'yoi', 'sip', 'gas', 'done', 'lanjut', 'wkwk', 'wkwwk', 'haha', 'hehe', 'lol', 'lmao', '😂', '🤣', '👍', '👌', '💀', 'hahaha']);
+              const CANCEL_KEYWORDS = ['batal', 'cancel', 'gajadi', 'skip', 'lupa', 'ganti', 'ganti topik', 'cari dulu', 'tanya dulu', 'gak jadi', 'gakjadi'];
+              const DESCRIPTIVE_KEYWORDS = new Set([
+                // Hewan & karakter
+                'kucing', 'anjing', 'manusia', 'orang', 'cowok', 'cewek', 'teman', 'pacar', 'karakter',
+                // Gaya visual
+                'anime', 'kartun', 'chibi', 'realistis', 'realistic', 'cyberpunk', 'pixel', 'retro', '3d', 'gaya', 'style',
+                // Adjektiva umum
+                'lucu', 'gemoy', 'imut', 'ganteng', 'cantik', 'cool', 'keren', 'aesthetic', 'bagus', 'indah',
+                // Action & objek
+                'pake', 'pakai', 'baju', 'topi', 'kostum', 'pegang', 'megang', 'naik', 'duduk', 'lari', 'terbang',
+                // Warna & tema
+                'merah', 'biru', 'hijau', 'pink', 'hitam', 'putih', 'warna', 'background', 'latar', 'pantai', 'gunung', 'kota', 'malam', 'siang',
+                // Media
+                'gambar', 'foto', 'video', 'lagu', 'musik', 'code', 'kode', 'coding', 'script',
+                // Tambahan
+                'badan', 'kepala', 'mata', 'rambut', 'tangan', 'kaki', 'monster', 'robot', 'alien', 'superhero', 'princess', 'samurai', 'ninja'
+              ]);
+              const ADJECTIVES = new Set(['lucu', 'gemoy', 'imut', 'ganteng', 'cantik', 'keren', 'bagus', 'jelek', 'gede', 'kecil', 'tinggi', 'pendek', 'gemuk', 'kurus', 'besar', 'ramping', 'gagah', 'manis', 'galak', 'lembut']);
+              const NOUNS = new Set(['orang', 'cowok', 'cewek', 'kucing', 'anjing', 'mobil', 'motor', 'rumah', 'gunung', 'pantai', 'matahari', 'bulan', 'bintang', 'pohon', 'bunga', 'ikan', 'burung', 'naga', 'monster', 'robot']);
+              const TYPO_FIX = {
+                'lucuu': 'lucu', 'lucuuu': 'lucu', 'gemoyy': 'gemoy', 'gemoyyy': 'gemoy',
+                'imutt': 'imut', 'imuttt': 'imut', 'gantengg': 'ganteng', 'cantikk': 'cantik',
+                'kucingg': 'kucing', 'kerenn': 'keren', 'animee': 'anime', 'baguss': 'bagus', 'cakep': 'ganteng'
+              };
+
+              // Helper functions
+              const autoFixTypo = (msg) => {
+                let fixed = msg;
+                for (const [typo, correct] of Object.entries(TYPO_FIX)) {
+                  fixed = fixed.replace(new RegExp(`\\b${typo}\\b`, 'gi'), correct);
+                }
+                return fixed;
+              };
+
+              const isCancel = (msg) => CANCEL_KEYWORDS.some(kw => msg.toLowerCase().includes(kw));
+              const isShortMeaningless = (msg) => msg.length < MIN_DESC_LENGTH && BLACKLIST_SHORT.has(msg.trim().toLowerCase());
+
+              const hasDescriptive = (msg) => {
+                const lower = msg.toLowerCase();
+                for (const kw of DESCRIPTIVE_KEYWORDS) {
+                  if (lower.includes(kw)) return true;
+                }
+                return false;
+              };
+
+              const hasDescriptiveFallback = (msg) => {
+                const lower = msg.toLowerCase();
+                const words = lower.split(/\s+/);
+                let hasAdj = false, hasNoun = false;
+                for (const adj of ADJECTIVES) if (lower.includes(adj)) { hasAdj = true; break; }
+                for (const noun of NOUNS) if (lower.includes(noun)) { hasNoun = true; break; }
+                return hasAdj && hasNoun && words.length >= 2;
+              };
+
+              const isValidDescription = (msg) => {
+                const lower = msg.toLowerCase();
+                if (isCancel(msg)) return 'cancel';
+                if (!msg.trim()) return 'empty';
+                for (const kw of DESCRIPTIVE_KEYWORDS) if (lower.includes(kw)) return 'valid';
+                if (hasDescriptiveFallback(msg)) return 'valid';
+                if (msg.length < MIN_DESC_LENGTH && BLACKLIST_SHORT.has(msg.trim().toLowerCase())) return 'meaningless';
+                return 'valid'; // Default: anggap valid kalau panjang atau kompleks
+              };
+
+              // Main follow-up detection
+              let isFollowUp = false;
+              let followUpTopic = null;
+              let shouldCancelContext = false;
+
+              if (isContextValid && userTopicContext.awaitingDetails && userTopicContext.pendingAction) {
+                // Auto-fix typo
+                const fixedMessage = autoFixTypo(userMessage);
+                if (fixedMessage !== userMessage) console.log(`[SMART CONTEXT] Typo fixed: "${userMessage}" → "${fixedMessage}"`);
+
+                const validationResult = isValidDescription(fixedMessage);
+                console.log(`[SMART CONTEXT] Validation: ${validationResult} for "${fixedMessage}"`);
+
+                if (validationResult === 'cancel') {
+                  shouldCancelContext = true;
+                  global.topicContext[m.sender] = { ...userTopicContext, awaitingDetails: false, pendingAction: null, timestamp: Date.now() };
+                  console.log(`[SMART CONTEXT] User cancelled, context reset`);
+                } else if (validationResult === 'valid' && !isCapabilityQuestion) {
+                  isFollowUp = true;
+                  followUpTopic = userTopicContext.pendingAction;
+                  console.log(`[SMART CONTEXT] Detected follow-up for ${followUpTopic}: "${fixedMessage}"`);
+                }
+              }
+
+              // ========== CONTEXT ANALYSIS WITH GROQ ==========
+              // Gunakan Groq untuk menganalisis konteks permintaan user
+              const contextAnalysisPrompt = `Analisis permintaan user berikut dan tentukan jenis permintaan yang paling tepat.
+
+PENTING: Bedakan antara:
+1. "capability_ask" - User BERTANYA apakah kamu bisa melakukan sesuatu (contoh: "lu bisa bikin gambar ga?", "bisa buat video?")
+2. "direct_request" - User LANGSUNG MEMINTA dengan deskripsi spesifik (contoh: "buatkan gambar kucing lucu", "bikin lagu tentang cinta")
+3. "follow_up" - User memberikan detail setelah sebelumnya bertanya (contoh: setelah tanya "bisa bikin gambar?", user bilang "kucing dengan badan manusia style anime")
+
+Jenis permintaan:
+- general_chat: Percakapan umum, pertanyaan biasa
+- capability_ask_image: Bertanya kemampuan buat gambar
+- capability_ask_video: Bertanya kemampuan buat video
+- capability_ask_music: Bertanya kemampuan buat musik
+- capability_ask_code: Bertanya kemampuan coding
+- capability_ask_search: Bertanya kemampuan cari info
+- direct_request_image: Langsung minta buat gambar dengan deskripsi
+- direct_request_video: Langsung minta buat video dengan deskripsi
+- direct_request_music: Langsung minta buat musik dengan deskripsi
+- need_image_generation: Untuk permintaan eksplisit membuat gambar
+- need_video_generation: Untuk permintaan membuat video
+- need_music_generation: Untuk permintaan membuat musik
+- need_web_search: Untuk permintaan mencari informasi
+- need_coding_help: Untuk permintaan bantuan coding
+
+Permintaan user: "${userMessage}"
+${isContextValid && userTopicContext.lastTopic ? `Konteks sebelumnya: User tadi membahas tentang ${userTopicContext.lastTopic}. ${userTopicContext.awaitingDetails ? 'Sedang menunggu detail dari user.' : ''}` : ''}
+
+Tanggapi dalam format JSON: {"intent": "jenis_permintaan", "confidence": 0-1, "topic": "image/video/music/code/search/general", "isCapabilityQuestion": true/false, "hasSpecificDescription": true/false, "reason": "alasan singkat"}.
+JANGAN tambahkan teks lain selain JSON.`;
+
+              // ========== ENHANCED SMART TOPIC DETECTION V2 ==========
+              // Sistem yang lebih cerdas untuk memahami topik percakapan secara kontekstual
+              
+              let contextIntent = 'chat';
+              let confidence = 0.5;
+              let detectedTopic = 'general';
+              let groqDetectedCapability = false;
+              let hasSpecificDescription = false;
+              
+              // ========== TOPIC CATEGORIES & KEYWORDS ==========
+              const TOPIC_KEYWORDS = {
+                // Aktivitas & Kegiatan
+                activity: {
+                  keywords: ['ngapain', 'lagi apa', 'sedang apa', 'sibuk', 'kerja', 'main', 'belajar', 'nonton', 'dengerin', 'makan', 'tidur', 'jalan', 'liburan', 'santai', 'gabut', 'bosen', 'capek', 'lelah'],
+                  topic: 'activity'
+                },
+                // Perasaan & Emosi
+                emotion: {
+                  keywords: ['gimana', 'kabar', 'perasaan', 'seneng', 'sedih', 'marah', 'kesel', 'bahagia', 'galau', 'bete', 'mood', 'stress', 'cemas', 'takut', 'kangen', 'rindu', 'sayang', 'cinta', 'suka'],
+                  topic: 'emotion'
+                },
+                // Sapaan & Basa-basi
+                greeting: {
+                  keywords: ['hai', 'halo', 'hey', 'hi', 'pagi', 'siang', 'sore', 'malam', 'apa kabar', 'gimana kabar', 'assalamualaikum', 'waalaikumsalam'],
+                  topic: 'greeting'
+                },
+                // Minta Pendapat/Saran
+                opinion: {
+                  keywords: ['menurut', 'pendapat', 'saran', 'advice', 'gimana kalau', 'bagusnya', 'enaknya', 'sebaiknya', 'mending', 'pilih mana', 'rekomendasi', 'rekomen'],
+                  topic: 'opinion'
+                },
+                // Pengetahuan/Info
+                knowledge: {
+                  keywords: ['apa itu', 'siapa', 'kapan', 'dimana', 'kenapa', 'mengapa', 'bagaimana', 'jelaskan', 'ceritakan', 'tau gak', 'tau ga', 'tau tidak', 'apa sih'],
+                  topic: 'knowledge'
+                },
+                // Media Generation
+                image_gen: {
+                  keywords: ['gambar', 'foto', 'image', 'picture', 'pap', 'selfie', 'wajah', 'lukis', 'draw', 'desain', 'design', 'bikin gambar', 'buat gambar'],
+                  topic: 'image'
+                },
+                video_gen: {
+                  keywords: ['video', 'animasi', 'animation', 'movie', 'film', 'bikin video', 'buat video'],
+                  topic: 'video'
+                },
+                music_gen: {
+                  keywords: ['musik', 'lagu', 'music', 'song', 'beat', 'melody', 'nada', 'bikin lagu', 'buat lagu', 'nyanyiin'],
+                  topic: 'music'
+                },
+                // Coding/Tech
+                coding: {
+                  keywords: ['code', 'coding', 'program', 'script', 'bug', 'error', 'syntax', 'function', 'variable', 'api', 'database', 'javascript', 'python', 'html', 'css'],
+                  topic: 'code'
+                },
+                // Search/Research
+                search: {
+                  keywords: ['cari', 'search', 'googling', 'riset', 'research', 'berita', 'news', 'info terbaru', 'update', 'trending'],
+                  topic: 'search'
+                },
+                // Personal/Intimate
+                personal: {
+                  keywords: ['kamu', 'lu', 'elu', 'lo', 'dirimu', 'tentang kamu', 'siapa kamu', 'nama kamu', 'umur kamu', 'sifat', 'hobi', 'kesukaan', 'favorit'],
+                  topic: 'personal'
+                },
+                // Request/Command
+                request: {
+                  keywords: ['tolong', 'please', 'bantu', 'bantuin', 'minta', 'kasih', 'kirim', 'send', 'share', 'bagi'],
+                  topic: 'request'
+                }
+              };
+              
+              // ========== CONVERSATION FLOW PATTERNS ==========
+              // Mendeteksi alur percakapan natural
+              const FLOW_PATTERNS = {
+                continuation: /^(iya|ya|yoi|yap|yup|oke|ok|sip|gas|terus|lanjut|hmm|emm|ohh?|ahh?|gitu|begitu|ooo+|aaa+)\b/i,
+                question_back: /\b(kamu|lu|lo|elu)\s*(gimana|apa|kenapa|mana|kapan|siapa)|\?$/i,
+                topic_change: /^(btw|ngomong-ngomong|oh iya|eh|anyway|by the way|omong-omong|selain itu)\b/i,
+                affirmation: /^(iya|ya|yoi|yap|yup|betul|bener|benar|setuju|agree)\b/i,
+                negation: /^(nggak|gak|ga|ngga|enggak|tidak|bukan|salah|wrong)\b/i,
+                curiosity: /\b(penasaran|curious|tanya|nanya|mau tau|mau tahu|kepo)\b/i
+              };
+              
+              // ========== SMART TOPIC DETECTION FUNCTION ==========
+              const detectConversationTopic = (message, prevContext) => {
+                const lower = message.toLowerCase().trim();
+                const words = lower.split(/\s+/);
+                let topics = [];
+                let scores = {};
+                
+                // 1. Check explicit topic keywords
+                for (const [category, data] of Object.entries(TOPIC_KEYWORDS)) {
+                  for (const keyword of data.keywords) {
+                    if (lower.includes(keyword)) {
+                      if (!scores[data.topic]) scores[data.topic] = 0;
+                      scores[data.topic] += keyword.split(' ').length; // Multi-word keywords get higher score
+                      topics.push({ category, topic: data.topic, keyword, score: keyword.split(' ').length });
+                    }
+                  }
+                }
+                
+                // 2. Analyze conversation flow
+                let flowType = 'new';
+                if (FLOW_PATTERNS.continuation.test(lower)) flowType = 'continuation';
+                else if (FLOW_PATTERNS.question_back.test(lower)) flowType = 'question_back';
+                else if (FLOW_PATTERNS.topic_change.test(lower)) flowType = 'topic_change';
+                else if (FLOW_PATTERNS.curiosity.test(lower)) flowType = 'curiosity';
+                
+                // 3. Context-aware topic inheritance
+                let finalTopic = 'general';
+                let isNewTopic = true;
+                let topicTransition = null;
+                
+                if (Object.keys(scores).length > 0) {
+                  // Get highest scoring topic
+                  finalTopic = Object.entries(scores).sort((a, b) => b[1] - a[1])[0][0];
+                  
+                  // Check if this is a topic change from previous
+                  if (prevContext && prevContext.lastTopic && prevContext.lastTopic !== finalTopic) {
+                    isNewTopic = true;
+                    topicTransition = `${prevContext.lastTopic} -> ${finalTopic}`;
+                  } else if (prevContext && prevContext.lastTopic === finalTopic) {
+                    isNewTopic = false;
+                  }
+                } else if (prevContext && prevContext.lastTopic && flowType === 'continuation') {
+                  // No new topic detected, but continuing previous conversation
+                  finalTopic = prevContext.lastTopic;
+                  isNewTopic = false;
+                } else if (flowType === 'question_back') {
+                  // User asking about the bot/AI
+                  finalTopic = 'personal';
+                }
+                
+                // 4. Message length & complexity analysis
+                const isShortMessage = words.length <= 3;
+                const isQuestion = /\?$/.test(message.trim()) || /^(apa|siapa|kapan|dimana|kenapa|gimana|mengapa|bagaimana)\b/i.test(lower);
+                const isExclamation = /!$/.test(message.trim());
+                
+                return {
+                  topic: finalTopic,
+                  topics: topics,
+                  scores: scores,
+                  flowType: flowType,
+                  isNewTopic: isNewTopic,
+                  topicTransition: topicTransition,
+                  isShortMessage: isShortMessage,
+                  isQuestion: isQuestion,
+                  isExclamation: isExclamation,
+                  messageLength: words.length
+                };
+              };
+              
+              // ========== RUN SMART TOPIC DETECTION ==========
+              const topicAnalysis = detectConversationTopic(userMessage, isContextValid ? userTopicContext : null);
+              detectedTopic = topicAnalysis.topic;
+              
+              // Define patterns for capability questions and direct requests
+              const capabilityPattern = /\b(bisa|bs|bisa ga|bisa gak|bisa ngga|bisa nggak|boleh|boleh ga|boleh gak)\s*(apa|gak|nggak|ngga)?\s*(kamu|lu|kau)?\s*(buat|bikin|generate|hasil|create|make)?\s*(gambar|foto|image|video|musik|lagu|music|song|code|coding|text|teks|tulis|search|cari|info|pap|pap foto|selfie|wajah|vn|voice|suara|balas suara|balas voice)\b/i;
+              const directRequestPattern = /\b(buatin|buatkan|bikinin|bikinkan|tolong\s*(buat|bikin|generate|create|hasilkan)|coba\s*(buat|bikin|generate|create|hasilkan))\s+(gambar|foto|image|video|musik|lagu|music|code|tulisan|teks|pap|selfie|wajah|text)\b/i;
+
+              // Check if message matches capability pattern
+              if (capabilityPattern.test(userMessage)) {
+                groqDetectedCapability = true;
+                contextIntent = 'capability_ask';
+                
+                // Set topic based on detected media type
+                if (detectedTopic === 'image') contextIntent = 'capability_ask_image';
+                else if (detectedTopic === 'video') contextIntent = 'capability_ask_video';
+                else if (detectedTopic === 'music') contextIntent = 'capability_ask_music';
+                else if (detectedTopic === 'code') contextIntent = 'capability_ask_code';
+                else if (detectedTopic === 'search') contextIntent = 'capability_ask_search';
+                
+                confidence = 0.85;
+              }
+              // Check if message matches direct request pattern
+              else if (directRequestPattern.test(userMessage) || (userMessage.length > 20 && hasDescriptive(userMessage))) {
+                contextIntent = 'direct_request';
+                hasSpecificDescription = true;
+                
+                if (detectedTopic === 'image') contextIntent = 'direct_request_image';
+                else if (detectedTopic === 'video') contextIntent = 'direct_request_video';
+                else if (detectedTopic === 'music') contextIntent = 'direct_request_music';
+                else if (detectedTopic === 'code') contextIntent = 'need_coding_help';
+                else if (detectedTopic === 'search') contextIntent = 'need_web_search';
+                
+                confidence = 0.85;
+              }
+              // Check for descriptive content (potential image generation)
+              else if ((hasDescriptive(userMessage) || hasDescriptiveFallback(userMessage)) && detectedTopic === 'image') {
+                contextIntent = 'need_image_generation';
+                hasSpecificDescription = true;
+                confidence = 0.75;
+              }
+              // Use smart topic detection for general conversation
+              else {
+                // Map conversation topics to intents
+                if (topicAnalysis.flowType === 'continuation' && !topicAnalysis.isNewTopic) {
+                  contextIntent = 'conversation_continuation';
+                  confidence = 0.7;
+                } else if (topicAnalysis.flowType === 'question_back') {
+                  contextIntent = 'asking_about_bot';
+                  confidence = 0.75;
+                } else if (topicAnalysis.isQuestion) {
+                  if (detectedTopic === 'knowledge') contextIntent = 'asking_knowledge';
+                  else if (detectedTopic === 'opinion') contextIntent = 'asking_opinion';
+                  else contextIntent = 'general_question';
+                  confidence = 0.7;
+                } else {
+                  contextIntent = 'general_chat';
+                  confidence = 0.6;
+                }
               }
               
-              if (!userMessage || userMessage === messageText) {
-                return m.reply('Maaf, aku tidak bisa mendengar voice note-mu. Coba kirim ulang ya!');
+              // ========== UPDATE SYSTEM PROMPT WITH TOPIC CONTEXT ==========
+              // Tambahkan informasi topik ke system prompt untuk respons yang lebih natural
+              let topicContextInfo = '';
+              if (topicAnalysis.topic !== 'general') {
+                topicContextInfo = `\n[Topik saat ini: ${topicAnalysis.topic}]`;
+                if (topicAnalysis.topicTransition) {
+                  topicContextInfo += `\n[Kemungkinan transisi topik: ${topicAnalysis.topicTransition}]`;
+                }
+                if (!topicAnalysis.isNewTopic && isContextValid) {
+                  topicContextInfo += `\n[Melanjutkan percakapan sebelumnya tentang ${userTopicContext.lastTopic}]`;
+                }
               }
-            }
-            
-            // ========== DETERMINE RESPONSE TYPE (after transcription) ==========
-            // Check keywords in final userMessage (after voice transcription if any)
-            let wantVoiceResponse = false;
-            if (textKeywords.test(userMessage)) {
-              wantVoiceResponse = false; // User explicitly wants text
-            } else if (voiceKeywords.test(userMessage)) {
-              wantVoiceResponse = true; // User explicitly wants voice
-            } else if (isUserVoice || isQuotedVoice) {
-              wantVoiceResponse = true; // Mirror: voice input = voice output
-            }
-            
-            // ========== PROCESS QUOTED VOICE ==========
-            if (isQuotedVoice && !isUserVoice) {
-              try {
-                const media = await aspir.downloadAndSaveMediaMessage(quoted);
-                if (media) {
-                  // Pakai whisper-node untuk STT (offline)
-                  const whisper = require('whisper-node').default;
-                  const transcript = await whisper(media, {
-                    modelName: 'base',
-                    language: 'id'
+              
+              // Inject topic context to system prompt
+              systemPrompt = systemPrompt.replace(/Waktu: /, `${topicContextInfo}\nWaktu: `);
+              
+              console.log(`[SMART CONTEXT] Enhanced analysis: intent=${contextIntent}, topic=${detectedTopic}, flow=${topicAnalysis.flowType}, isNew=${topicAnalysis.isNewTopic}, transition=${topicAnalysis.topicTransition || 'none'}`);
+              console.log(`[SMART CONTEXT] Rule-based analysis: intent=${contextIntent}, topic=${detectedTopic}, capability=${groqDetectedCapability}, hasDesc=${hasSpecificDescription}`);
+
+              // ========== DETERMINE FINAL ACTION ==========
+              let logicCmd = 'chat';
+              let logicQuery = userMessage;
+              let shouldRespondNaturally = false; // Flag untuk respons natural tanpa action
+
+              // Prioritas 0: User membatalkan context
+              if (shouldCancelContext) {
+                shouldRespondNaturally = true;
+                console.log(`[SMART CONTEXT] Context cancelled, will respond naturally`);
+              }
+              // Prioritas 1: Follow-up dari context sebelumnya
+              else if (isFollowUp && followUpTopic) {
+                logicCmd = followUpTopic;
+                // Gunakan fixedMessage jika tersedia (sudah di-auto-fix typo)
+                logicQuery = userMessage;
+                console.log(`[SMART CONTEXT] Executing follow-up action: ${logicCmd}`);
+
+                // Reset awaiting state
+                global.topicContext[m.sender] = {
+                  ...userTopicContext,
+                  awaitingDetails: false,
+                  pendingAction: null,
+                  timestamp: Date.now()
+                };
+              }
+              // Prioritas 2: Pertanyaan kemampuan - respons natural, simpan context
+              else if (isCapabilityQuestion || groqDetectedCapability || contextIntent.startsWith('capability_ask')) {
+                shouldRespondNaturally = true;
+
+                // Simpan context untuk follow-up
+                const topicMap = {
+                  'image': 'txt2img',
+                  'video': 'txt2vid',
+                  'music': 'txt2music',
+                  'code': 'llama',
+                  'search': 'websearch'
+                };
+
+                const topic = detectedCapabilityTopic || detectedTopic || 'general';
+                global.topicContext[m.sender] = {
+                  lastTopic: topic,
+                  lastIntent: 'capability_ask',
+                  lastMessage: userMessage,
+                  timestamp: Date.now(),
+                  awaitingDetails: true,
+                  pendingAction: topicMap[topic] || 'chat'
+                };
+
+                console.log(`[SMART CONTEXT] Capability question detected, awaiting details for: ${topic}`);
+              }
+              // Prioritas 3: Actual request dengan deskripsi spesifik
+              else if ((isActualRequest || hasSpecificDescription) && !isCapabilityQuestion) {
+                const topicActionMap = {
+                  'image': 'txt2img',
+                  'video': 'txt2vid',
+                  'music': 'txt2music'
+                };
+
+                if (detectedActualRequest && topicActionMap[detectedActualRequest]) {
+                  logicCmd = topicActionMap[detectedActualRequest];
+                  logicQuery = userMessage;
+                } else if (detectedTopic && topicActionMap[detectedTopic] && hasSpecificDescription) {
+                  logicCmd = topicActionMap[detectedTopic];
+                  logicQuery = userMessage;
+                }
+
+                // Update context
+                global.topicContext[m.sender] = {
+                  lastTopic: detectedActualRequest || detectedTopic,
+                  lastIntent: 'direct_request',
+                  lastMessage: userMessage,
+                  timestamp: Date.now(),
+                  awaitingDetails: false,
+                  pendingAction: null
+                };
+              }
+              // Prioritas 4: Gunakan Logic API sebagai fallback
+              else if (contextIntent === 'chat' || confidence < 0.6) {
+                try {
+                  const logicRes = await axios.get(`https://api.vreden.my.id/api/v1/artificial/logic?query=${encodeURIComponent(userMessage)}`, { timeout: 15000 });
+                  if (logicRes.data?.status && logicRes.data?.result?.cmd) {
+                    const detectedCmd = logicRes.data.result.cmd;
+
+                    // Cek apakah Logic API mendeteksi command tapi user tidak memberikan deskripsi spesifik
+                    if (detectedCmd === 'txt2img' && !hasSpecificDescription && userMessage.length < 30) {
+                      // Kemungkinan pertanyaan kemampuan yang tidak terdeteksi
+                      shouldRespondNaturally = true;
+                      global.topicContext[m.sender] = {
+                        lastTopic: 'image',
+                        lastIntent: 'capability_ask',
+                        lastMessage: userMessage,
+                        timestamp: Date.now(),
+                        awaitingDetails: true,
+                        pendingAction: 'txt2img'
+                      };
+                    } else {
+                      logicCmd = detectedCmd;
+                      logicQuery = logicRes.data.result.query || userMessage;
+                    }
+                  }
+                } catch (logicErr) {
+                  console.log('[MITI LOGIC] API error:', logicErr.message);
+                }
+              }
+              // Prioritas 5: Gunakan hasil Groq analysis
+              else if (contextIntent.startsWith('direct_request') || contextIntent.startsWith('need_')) {
+                const intentActionMap = {
+                  'direct_request_image': 'txt2img',
+                  'need_image_generation': 'txt2img',
+                  'direct_request_video': 'txt2vid',
+                  'need_video_generation': 'txt2vid',
+                  'direct_request_music': 'txt2music',
+                  'need_music_generation': 'txt2music',
+                  'need_web_search': 'websearch',
+                  'need_coding_help': 'llama'
+                };
+
+                if (intentActionMap[contextIntent]) {
+                  logicCmd = intentActionMap[contextIntent];
+                  logicQuery = userMessage;
+                }
+              }
+
+              // Update context untuk semua case - SELALU update topic context
+              // Ini penting agar MITI selalu ingat topik percakapan terakhir
+              const existingContext = global.topicContext[m.sender] || {};
+              global.topicContext[m.sender] = {
+                lastTopic: detectedTopic !== 'general' ? detectedTopic : (existingContext.lastTopic || 'general'),
+                lastIntent: contextIntent,
+                lastMessage: userMessage,
+                timestamp: Date.now(),
+                awaitingDetails: existingContext.awaitingDetails || false,
+                pendingAction: existingContext.pendingAction || null,
+                // Tambahan: simpan history topik untuk analisis lebih baik
+                topicHistory: [
+                  ...(existingContext.topicHistory || []).slice(-4), // Keep last 4 topics
+                  { topic: detectedTopic, intent: contextIntent, time: Date.now() }
+                ],
+                // Conversation flow tracking
+                conversationFlow: topicAnalysis.flowType,
+                isNewTopic: topicAnalysis.isNewTopic
+              };
+
+              if (!global.lastGenImage) global.lastGenImage = {};
+
+              // ========== EXECUTE COMMAND BASED ON SMART CONTEXT ==========
+              const supportedLogicCmds = [
+                'txt2img',    // Generate gambar
+                'img2img',    // Edit gambar
+                'txt2vid',    // Generate video
+                'txt2music',  // Generate musik
+                'tts',        // Text to speech
+                'websearch',  // Pencarian internet
+                'felo',       // Riset/fakta/berita
+                'llama',      // Coding assistant
+                'groq'        // Groq AI
+              ];
+
+              // Execute command jika bukan respons natural
+              if (!shouldRespondNaturally && supportedLogicCmds.includes(logicCmd)) {
+
+                // Execute the command directly instead of reassigning constants
+                if (logicCmd === 'txt2img') {
+                  // Execute txt2img logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}txt2img kucing lucu bermain bola`);
+
+                  // Copy the logic from the txt2img case
+                  try {
+                    const isUserOwner = [owner, ...own].filter(v => typeof v === 'string' && v.trim() !== '').map(v => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').includes(m.sender);
+                    const senderId = m.sender.replace(/[^0-9]/g, '');
+                    const today = new Date().toISOString().split('T')[0];
+                    const limitKey = `imggen_${senderId}_${today}`;
+
+                    if (!db.data.imageGenLimit) db.data.imageGenLimit = {};
+                    if (!db.data.imageGenLimit[limitKey]) db.data.imageGenLimit[limitKey] = 0;
+
+                    if (!isUserOwner && db.data.imageGenLimit[limitKey] >= 5) {
+                      return m.reply('⚠️ Kamu sudah mencapai batas 5x generate gambar hari ini. Coba lagi besok ya!');
+                    }
+
+                    preact();
+                    const imagePrompt = logicQuery;
+
+                    // Deteksi style
+                    const isAnimeStyle = /\b(anime|manga|kartun|cartoon|waifu|chibi|kawaii)\b/i.test(logicQuery);
+                    const isRealisticStyle = /\b(foto|photo|realistis|realistic|nyata|real|hd|4k|architecture|arsitektur|building|gedung|landscape|pemandangan|nature|alam|portrait|wajah|face)\b/i.test(logicQuery);
+
+                    // Enhance prompt
+                    let enhancedPrompt = imagePrompt;
+                    if (isRealisticStyle) {
+                      enhancedPrompt = `A high-quality photorealistic photo of ${imagePrompt}, 4K, HDR, professional photography`;
+                    } else if (isAnimeStyle) {
+                      enhancedPrompt = `${imagePrompt}, anime style, vibrant colors, detailed`;
+                    } else {
+                      enhancedPrompt = `${imagePrompt}, high quality, detailed`;
+                    }
+
+                    // Pilih API
+                    let imageApis = [];
+                    if (isAnimeStyle) {
+                      imageApis = [
+                        { url: `https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(enhancedPrompt)}`, type: 'vreden-animagine', name: 'Animagine XL 3.1' },
+                        { url: `https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(enhancedPrompt)}`, type: 'json', name: 'MagicStudio' },
+                        { url: `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=1024&nologo=true`, type: 'direct', name: 'Pollinations' }
+                      ];
+                    } else if (isRealisticStyle && Math.random() < 0.06) {
+                      imageApis = [
+                        { url: `https://api.vreden.my.id/api/v1/artificial/deepai/text2img?prompt=${encodeURIComponent(enhancedPrompt)}&shape=square&model=future-architecture-generator`, type: 'vreden-deepai', name: 'DeepAI Realistic' },
+                        { url: `https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(enhancedPrompt)}`, type: 'json', name: 'MagicStudio' },
+                        { url: `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=1024&nologo=true`, type: 'direct', name: 'Pollinations' }
+                      ];
+                    } else {
+                      const randomChoice = Math.random();
+                      const animagineUrl = `https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(enhancedPrompt)}`;
+                      const magicStudioUrl = `https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(enhancedPrompt)}`;
+                      const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=1024&height=1024&nologo=true`;
+
+                      if (randomChoice < 0.4) {
+                        imageApis = [
+                          { url: animagineUrl, type: 'vreden-animagine', name: 'Animagine XL 3.1' },
+                          { url: magicStudioUrl, type: 'json', name: 'MagicStudio' },
+                          { url: pollinationsUrl, type: 'direct', name: 'Pollinations' }
+                        ];
+                      } else if (randomChoice < 0.7) {
+                        imageApis = [
+                          { url: magicStudioUrl, type: 'json', name: 'MagicStudio' },
+                          { url: animagineUrl, type: 'vreden-animagine', name: 'Animagine XL 3.1' },
+                          { url: pollinationsUrl, type: 'direct', name: 'Pollinations' }
+                        ];
+                      } else {
+                        imageApis = [
+                          { url: pollinationsUrl, type: 'direct', name: 'Pollinations' },
+                          { url: magicStudioUrl, type: 'json', name: 'MagicStudio' },
+                          { url: animagineUrl, type: 'vreden-animagine', name: 'Animagine XL 3.1' }
+                        ];
+                      }
+                    }
+
+                    // Generate respons gaul yang sesuai tema
+                    let gaulMessage = '🎨 Otw dibuatin nih gambarnya...';
+                    try {
+                      const gaulPrompt = `Kamu asisten gambar yang santai banget dan pake bahasa gaul Indo.
+
+User minta gambar: "${imagePrompt}"
+
+Balas 1 kalimat pendek (max 75 huruf) yang nunjukin kamu lagi bikin gambarnya sekarang.
+Harus sesuai tema, gaul, natural, boleh 1 emoji.
+
+Contoh:
+- nasi goreng → "Nasgor pedes lagi aku goreng nih bro 🍳"
+- waifu cantik → "Waifu full cantik lagi aku render nih ✨"
+- mobil supra → "Supra lagi digeber knalpot brong nih 🚗"
+
+Langsung jawab aja, tanpa kutip atau penjelasan.`;
+
+                      const gaulRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${global.groqApiKey}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          model: 'llama-3.1-8b-instant',
+                          messages: [{ role: 'user', content: gaulPrompt }],
+                          max_tokens: 100,
+                          temperature: 0.8
+                        })
+                      });
+                      const gaulData = await gaulRes.json();
+                      const gaulReply = gaulData.choices?.[0]?.message?.content?.trim();
+                      if (gaulReply && gaulReply.length < 100) gaulMessage = gaulReply;
+                    } catch (e) { console.log('[GAUL MSG] Error:', e.message); }
+
+                    m.reply(gaulMessage);
+
+                    if (!global.lastGenImage) global.lastGenImage = {};
+                    let imageGenerated = false;
+                    let apiUsed = '';
+
+                    for (const api of imageApis) {
+                      if (imageGenerated) break;
+                      try {
+                        if (api.type === 'vreden-animagine') {
+                          const jsonRes = await axios.get(api.url, { timeout: 120000 });
+                          if (jsonRes.data?.status && jsonRes.data?.result?.image?.results) {
+                            const imgUrl = jsonRes.data.result.image.results;
+                            const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                            const imagePath = `./data/genimg_${Date.now()}.png`;
+                            fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                            global.lastGenImage[m.sender] = { url: imgUrl, prompt: imagePrompt, time: Date.now() };
+                            apiUsed = api.name;
+                            if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                            const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+
+                            // Generate natural caption using Groq
+                            let naturalCaption = ` ${imagePrompt}`;
+
+                            try {
+                              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                                method: 'POST',
+                                headers: {
+                                  'Authorization': `Bearer ${global.groqApiKey}`,
+                                  'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                  model: 'llama-3.1-8b-instant',
+                                  messages: [
+                                    { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                                    { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                                  ],
+                                  max_tokens: 200,
+                                  temperature: 0.7
+                                })
+                              });
+                              const groqData = await groqRes.json();
+                              const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                              if (groqCaption) {
+                                naturalCaption = ` ${imagePrompt}`;
+                              }
+                            } catch (captionErr) {
+                              console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                              // Use fallback caption if Groq fails
+                            }
+
+                            await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            imageGenerated = true;
+                          }
+                        } else if (api.type === 'vreden-deepai') {
+                          const jsonRes = await axios.get(api.url, { timeout: 120000 });
+                          if (jsonRes.data?.status && jsonRes.data?.result?.output_url) {
+                            const imgUrl = jsonRes.data.result.output_url;
+                            const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                            const imagePath = `./data/genimg_${Date.now()}.jpg`;
+                            fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                            global.lastGenImage[m.sender] = { url: imgUrl, prompt: imagePrompt, time: Date.now() };
+                            apiUsed = api.name;
+                            if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                            const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+
+                            // Generate natural caption using Groq
+                            let naturalCaption = ` ${imagePrompt}`;
+
+                            try {
+                              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                                method: 'POST',
+                                headers: {
+                                  'Authorization': `Bearer ${global.groqApiKey}`,
+                                  'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                  model: 'llama-3.1-8b-instant',
+                                  messages: [
+                                    { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                                    { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                                  ],
+                                  max_tokens: 200,
+                                  temperature: 0.7
+                                })
+                              });
+                              const groqData = await groqRes.json();
+                              const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                              if (groqCaption) {
+                                naturalCaption = ` ${imagePrompt}`;
+                              }
+                            } catch (captionErr) {
+                              console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                              // Use fallback caption if Groq fails
+                            }
+
+                            await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            imageGenerated = true;
+                          }
+                        } else if (api.type === 'json') {
+                          const jsonRes = await axios.get(api.url, { timeout: 90000 });
+                          let imgUrl = jsonRes.data?.data || jsonRes.data?.result || jsonRes.data?.url || jsonRes.data?.image;
+                          if (imgUrl) {
+                            const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                            const imagePath = `./data/genimg_${Date.now()}.png`;
+                            fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                            global.lastGenImage[m.sender] = { url: imgUrl, prompt: imagePrompt, time: Date.now() };
+                            apiUsed = api.name;
+                            if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                            const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+
+                            // Generate natural caption using Groq
+                            let naturalCaption = ` ${imagePrompt}`;
+
+                            try {
+                              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                                method: 'POST',
+                                headers: {
+                                  'Authorization': `Bearer ${global.groqApiKey}`,
+                                  'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                  model: 'llama-3.1-8b-instant',
+                                  messages: [
+                                    { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                                    { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                                  ],
+                                  max_tokens: 200,
+                                  temperature: 0.7
+                                })
+                              });
+                              const groqData = await groqRes.json();
+                              const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                              if (groqCaption) {
+                                naturalCaption = ` ${imagePrompt}`;
+                              }
+                            } catch (captionErr) {
+                              console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                              // Use fallback caption if Groq fails
+                            }
+
+                            await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            imageGenerated = true;
+                          }
+                        } else if (api.type === 'direct') {
+                          const imgRes = await axios.get(api.url, { timeout: 90000, responseType: 'arraybuffer' });
+                          if (imgRes.headers['content-type']?.includes('image') && imgRes.data.length > 5000) {
+                            const imagePath = `./data/genimg_${Date.now()}.png`;
+                            fs.writeFileSync(imagePath, Buffer.from(imgRes.data));
+                            try {
+                              const uploadedUrl = await uploadToPomf(Buffer.from(imgRes.data));
+                              if (uploadedUrl) global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: imagePrompt, time: Date.now() };
+                            } catch (e) { }
+                            apiUsed = api.name;
+                            if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                            const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+
+                            // Generate natural caption using Groq
+                            let naturalCaption = ` ${imagePrompt}`;
+
+                            try {
+                              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                                method: 'POST',
+                                headers: {
+                                  'Authorization': `Bearer ${global.groqApiKey}`,
+                                  'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                  model: 'llama-3.1-8b-instant',
+                                  messages: [
+                                    { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang dihasilkan. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                                    { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                                  ],
+                                  max_tokens: 200,
+                                  temperature: 0.7
+                                })
+                              });
+                              const groqData = await groqRes.json();
+                              const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                              if (groqCaption) {
+                                naturalCaption = ` ${imagePrompt}`;
+                              }
+                            } catch (captionErr) {
+                              console.log('[TXT2IMG GROQ CAPTION ERROR]', captionErr.message);
+                              // Use fallback caption if Groq fails
+                            }
+
+                            await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
+                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            imageGenerated = true;
+                          }
+                        }
+                      } catch (apiErr) {
+                        console.log(`[TXT2IMG] ${api.name} failed:`, apiErr.message);
+                      }
+                    }
+
+                    if (!imageGenerated) {
+                      m.reply('Maaf, gagal membuat gambar. Layanan sedang tidak tersedia, coba lagi nanti.');
+                    }
+                  } catch (err) {
+                    console.error('[TXT2IMG ERROR]', err);
+                    m.reply(`Gagal membuat gambar: ${err.message}`);
+                  }
+                } else if (logicCmd === 'img2img') {
+                  // Execute img2img logic directly
+                  if (!logicQuery) return m.reply(`Contoh: Reply gambar + ${prefix}img2img tambahkan topi merah`);
+
+                  try {
+                    const isUserOwner = [owner, ...own].filter(v => typeof v === 'string' && v.trim() !== '').map(v => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').includes(m.sender);
+                    const senderId = m.sender.replace(/[^0-9]/g, '');
+                    const today = new Date().toISOString().split('T')[0];
+                    const limitKey = `imggen_${senderId}_${today}`;
+
+                    if (!db.data.imageGenLimit) db.data.imageGenLimit = {};
+                    if (!db.data.imageGenLimit[limitKey]) db.data.imageGenLimit[limitKey] = 0;
+
+                    if (!isUserOwner && db.data.imageGenLimit[limitKey] >= 5) {
+                      return m.reply('⚠️ Kamu sudah mencapai batas 5x generate gambar hari ini. Coba lagi besok ya!');
+                    }
+
+                    preact();
+                    if (!global.lastGenImage) global.lastGenImage = {};
+
+                    let imagePrompt = logicQuery;
+                    let sourceImageUrl = null;
+
+                    // Cek quoted image
+                    const quotedMsg = m.quoted || null;
+                    if (quotedMsg && /image/.test(quotedMsg.mimetype || quotedMsg.msg?.mimetype || '')) {
+                      try {
+                        const imgBuffer = await quotedMsg.download();
+                        const uploadRes = await uploadToPomf(imgBuffer);
+                        if (uploadRes) sourceImageUrl = uploadRes;
+                      } catch (e) { }
+                    }
+
+                    // Fallback ke last generated image
+                    if (!sourceImageUrl && global.lastGenImage[m.sender]) {
+                      sourceImageUrl = global.lastGenImage[m.sender].url;
+                      const lastPrompt = global.lastGenImage[m.sender].prompt || '';
+                      imagePrompt = `${lastPrompt}, ${logicQuery}`;
+                    }
+
+                    if (!sourceImageUrl) {
+                      return m.reply(`Reply ke gambar yang ingin diedit, atau buat gambar dulu dengan "${prefix}txt2img ..."`);
+                    }
+
+                    m.reply('🎨 Sedang mengedit gambar, mohon tunggu...');
+
+                    const pollinationsImg2ImgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&image=${encodeURIComponent(sourceImageUrl)}`;
+                    const imgRes = await axios.get(pollinationsImg2ImgUrl, { timeout: 90000, responseType: 'arraybuffer' });
+
+                    if (imgRes.headers['content-type']?.includes('image') && imgRes.data.length > 5000) {
+                      const imagePath = `./data/genimg_${Date.now()}.png`;
+                      fs.writeFileSync(imagePath, Buffer.from(imgRes.data));
+
+                      try {
+                        const uploadedUrl = await uploadToPomf(Buffer.from(imgRes.data));
+                        if (uploadedUrl) global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: imagePrompt, time: Date.now() };
+                      } catch (e) { }
+
+                      if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+                      const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+
+                      // Generate natural caption using Groq
+                      let naturalCaption = ` ${imagePrompt}`;
+
+                      try {
+                        const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                          method: 'POST',
+                          headers: {
+                            'Authorization': `Bearer ${global.groqApiKey}`,
+                            'Content-Type': 'application/json'
+                          },
+                          body: JSON.stringify({
+                            model: 'llama-3.1-8b-instant',
+                            messages: [
+                              { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang diedit. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
+                              { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
+                            ],
+                            max_tokens: 200,
+                            temperature: 0.7
+                          })
+                        });
+                        const groqData = await groqRes.json();
+                        const groqCaption = groqData.choices?.[0]?.message?.content;
+
+                        if (groqCaption) {
+                          naturalCaption = ` ${imagePrompt}`;
+                        }
+                      } catch (captionErr) {
+                        console.log('[IMG2IMG GROQ CAPTION ERROR]', captionErr.message);
+                        // Use fallback caption if Groq fails
+                      }
+
+                      await aspir.sendMessage(m.chat, {
+                        image: { url: imagePath },
+                        caption: naturalCaption
+                      }, { quoted: m });
+
+                      if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                    } else {
+                      m.reply('Gagal mengedit gambar. Coba lagi.');
+                    }
+                  } catch (err) {
+                    console.error('[IMG2IMG ERROR]', err);
+                    m.reply(`Gagal mengedit gambar: ${err.message}`);
+                  }
+                } else if (logicCmd === 'websearch' || logicCmd === 'search' || logicCmd === 'google') {
+                  // Execute websearch logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}search cara membuat kue`);
+
+                  try {
+                    preact();
+                    m.reply('🔍 Sedang mencari di internet...');
+
+                    const searchRes = await axios.get(`https://api.siputzx.my.id/api/s/googleSearch?query=${encodeURIComponent(logicQuery)}`, { timeout: 30000 });
+
+                    if (searchRes.data?.status && searchRes.data?.data?.length > 0) {
+                      const results = searchRes.data.data.slice(0, 5);
+                      let rawResults = results.map((item, idx) =>
+                        `${idx + 1}. ${item.title}: ${item.snippet || item.description || ''}`
+                      ).join('\n');
+
+                      // Kirim ke Groq untuk response natural
+                      try {
+                        const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                          method: 'POST',
+                          headers: {
+                            'Authorization': `Bearer ${global.groqApiKey}`,
+                            'Content-Type': 'application/json'
+                          },
+                          body: JSON.stringify({
+                            model: 'llama-3.1-8b-instant',
+                            messages: [
+                              { role: 'system', content: 'Kamu adalah asisten yang membantu merangkum hasil pencarian internet. Berikan jawaban yang informatif dan natural dalam bahasa Indonesia. Jangan gunakan format list, cukup jelaskan dengan narasi yang mudah dipahami.' },
+                              { role: 'user', content: `Pertanyaan user: "${logicQuery}"\n\nHasil pencarian:\n${rawResults}\n\nBerikan rangkuman yang informatif dan natural.` }
+                            ],
+                            max_tokens: 800,
+                            temperature: 0.7
+                          })
+                        });
+                        const groqData = await groqRes.json();
+                        const naturalResponse = groqData.choices?.[0]?.message?.content;
+
+                        if (naturalResponse) {
+                          m.reply(naturalResponse);
+                        } else {
+                          // Fallback ke format biasa
+                          let searchResponse = `🔍 *Hasil pencarian: "${logicQuery}"*\n\n`;
+                          results.forEach((item, idx) => {
+                            searchResponse += `${idx + 1}. *${item.title}*\n   ${item.snippet || ''}\n\n`;
+                          });
+                          m.reply(searchResponse);
+                        }
+                      } catch {
+                        // Fallback jika Groq gagal
+                        let searchResponse = `🔍 *Hasil pencarian: "${logicQuery}"*\n\n`;
+                        results.forEach((item, idx) => {
+                          searchResponse += `${idx + 1}. *${item.title}*\n   ${item.snippet || ''}\n\n`;
+                        });
+                        m.reply(searchResponse);
+                      }
+                    } else {
+                      m.reply(`Tidak ditemukan hasil untuk "${logicQuery}"`);
+                    }
+                  } catch (err) {
+                    console.error('[WEBSEARCH ERROR]', err);
+                    m.reply(`Gagal mencari: ${err.message}`);
+                  }
+                } else if (logicCmd === 'felo' || logicCmd === 'riset' || logicCmd === 'fakta') {
+                  // Execute felo logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}felo sejarah kemerdekaan indonesia`);
+
+                  try {
+                    preact();
+                    m.reply('🔍 Sedang mencari informasi...');
+
+                    const feloRes = await axios.get(`https://api.siputzx.my.id/api/ai/felo?query=${encodeURIComponent(logicQuery)}`, { timeout: 60000 });
+
+                    if (feloRes.data?.status && feloRes.data?.data?.answer) {
+                      const answer = feloRes.data.data.answer;
+                      m.reply(`📚 *Hasil Riset:*\n\n${answer}`);
+                    } else {
+                      m.reply('Maaf, tidak dapat menemukan informasi yang diminta.');
+                    }
+                  } catch (err) {
+                    console.error('[FELO ERROR]', err);
+                    m.reply(`Gagal mencari informasi: ${err.message}`);
+                  }
+                } else if (logicCmd === 'llama' || logicCmd === 'code' || logicCmd === 'coding') {
+                  // Execute llama logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}code buatkan fungsi sorting array javascript`);
+
+                  try {
+                    preact();
+                    m.reply('💻 Sedang memproses kode...');
+
+                    const llamaRes = await axios.get(`https://api.siputzx.my.id/api/ai/llama33?prompt=${encodeURIComponent('Kamu adalah coding assistant profesional. Berikan kode yang bersih, efisien, dan well-commented.')}&text=${encodeURIComponent(logicQuery)}`, { timeout: 90000 });
+
+                    if (llamaRes.data?.status && llamaRes.data?.data) {
+                      const codeResponse = llamaRes.data.data;
+
+                      // Kirim ke Groq untuk response yang lebih natural
+                      try {
+                        const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                          method: 'POST',
+                          headers: {
+                            'Authorization': `Bearer ${global.groqApiKey}`,
+                            'Content-Type': 'application/json'
+                          },
+                          body: JSON.stringify({
+                            model: 'llama-3.1-8b-instant',
+                            messages: [
+                              { role: 'system', content: 'Kamu adalah asisten coding yang membantu merapikan dan memberikan penjelasan tambahan tentang kode yang dihasilkan. Berikan jawaban yang informatif dan natural dalam bahasa Indonesia. Format kode tetap dipertahankan.' },
+                              { role: 'user', content: `Berikut adalah kode yang dihasilkan dari permintaan "${logicQuery}":\n\n${codeResponse}\n\nPerbaiki dan jelaskan secara ringkas kodenya dengan bahasa yang natural dan mudah dipahami.` }
+                            ],
+                            max_tokens: 1000,
+                            temperature: 0.7
+                          })
+                        });
+                        const groqData = await groqRes.json();
+                        const enhancedResponse = groqData.choices?.[0]?.message?.content || codeResponse;
+
+                        // Cek apakah ada code blocks pada enhanced response
+                        const codeBlockRegex = /```[\s\S]*?```/g;
+                        const codeBlocks = enhancedResponse.match(codeBlockRegex);
+
+                        if (codeBlocks && codeBlocks.length > 0) {
+                          let textParts = enhancedResponse.split(codeBlockRegex);
+
+                          for (let i = 0; i < textParts.length; i++) {
+                            if (textParts[i].trim()) {
+                              await aspir.sendMessage(m.chat, { text: textParts[i].trim() }, { quoted: i === 0 ? m : null });
+                              await delay(300);
+                            }
+
+                            if (codeBlocks[i]) {
+                              const rawCode = codeBlocks[i].replace(/```\w*\n?/g, '').replace(/```$/g, '').trim();
+                              await aspir.sendMessage(m.chat, { text: `📋 *Kode:*\n\n${codeBlocks[i]}` });
+                              await delay(200);
+
+                              await aspir.sendMessage(m.chat, {
+                                interactiveMessage: {
+                                  body: "Tap tombol di bawah untuk copy kode",
+                                  buttons: [{
+                                    name: "cta_copy",
+                                    buttonParamsJson: JSON.stringify({
+                                      display_text: "📋 Copy Kode",
+                                      id: `code_${Date.now()}_${i}`,
+                                      copy_code: rawCode
+                                    })
+                                  }]
+                                }
+                              });
+                              await delay(300);
+                            }
+                          }
+                        } else {
+                          m.reply(enhancedResponse);
+                        }
+                      } catch {
+                        // Fallback jika Groq gagal, gunakan response asli
+                        // Cek apakah ada code blocks pada response asli
+                        const codeBlockRegex = /```[\s\S]*?```/g;
+                        const codeBlocks = codeResponse.match(codeBlockRegex);
+
+                        if (codeBlocks && codeBlocks.length > 0) {
+                          let textParts = codeResponse.split(codeBlockRegex);
+
+                          for (let i = 0; i < textParts.length; i++) {
+                            if (textParts[i].trim()) {
+                              await aspir.sendMessage(m.chat, { text: textParts[i].trim() }, { quoted: i === 0 ? m : null });
+                              await delay(300);
+                            }
+
+                            if (codeBlocks[i]) {
+                              const rawCode = codeBlocks[i].replace(/```\w*\n?/g, '').replace(/```$/g, '').trim();
+                              await aspir.sendMessage(m.chat, { text: `📋 *Kode:*\n\n${codeBlocks[i]}` });
+                              await delay(200);
+
+                              await aspir.sendMessage(m.chat, {
+                                interactiveMessage: {
+                                  body: "Tap tombol di bawah untuk copy kode",
+                                  buttons: [{
+                                    name: "cta_copy",
+                                    buttonParamsJson: JSON.stringify({
+                                      display_text: "📋 Copy Kode",
+                                      id: `code_${Date.now()}_${i}`,
+                                      copy_code: rawCode
+                                    })
+                                  }]
+                                }
+                              });
+                              await delay(300);
+                            }
+                          }
+                        } else {
+                          m.reply(codeResponse);
+                        }
+                      }
+                    } else {
+                      m.reply('Maaf, gagal memproses permintaan coding.');
+                    }
+                  } catch (err) {
+                    console.error('[LLAMA ERROR]', err);
+                    m.reply(`Gagal memproses: ${err.message}`);
+                  }
+                } else if (logicCmd === 'groq') {
+                  // Execute groq logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}groq halo Miti!`);
+
+                  try {
+                    preact();
+                    m.reply('🤖 Sedang memproses dengan Groq AI...');
+
+                    // Setup system prompt
+                    const systemPrompt = `Kamu adalah Miti Hikari, sebuah kecerdasan buatan yang dibuat oleh Alstear. Kamu memiliki sifat yang baik, ramah, dan lucu. Kamu suka membantu semua orang. Gaya bahasamu sangat tidak formal seperti gaya sehari-hari. Nama pengirim adalah ${pushname}. Kamu berbicara dalam bahasa Indonesia yang santai dan natural.`;
+
+                    // Context from user message
+                    const userMessage = logicQuery;
+
+                    // Use Groq API
+                    const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                      method: 'POST',
+                      headers: {
+                        'Authorization': `Bearer ${global.groqApiKey}`,
+                        'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [
+                          { role: 'system', content: systemPrompt },
+                          { role: 'user', content: userMessage }
+                        ],
+                        max_tokens: 800,
+                        temperature: 0.7
+                      })
+                    });
+
+                    const groqData = await groqResponse.json();
+                    const groqResult = groqData.choices?.[0]?.message?.content || '';
+
+                    if (groqResult) {
+                      m.reply(groqResult);
+                    } else {
+                      m.reply('Maaf, gagal memproses pesanmu dengan Groq AI.');
+                    }
+                  } catch (err) {
+                    console.error('[GROQ ERROR]', err);
+                    m.reply(`Gagal memproses dengan Groq AI: ${err.message}`);
+                  }
+                } else if (logicCmd === 'txt2vid') {
+                  // Execute txt2vid logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}txt2vid kucing bermain di taman`);
+
+                  try {
+                    preact();
+                    const { GoogleGenAI } = require('@google/genai');
+                    const genai = new GoogleGenAI({ apiKey: 'AIzaSyDQF8Xk5GqRQpAIsMm2EXbSKZgaNmZUmkY' });
+
+                    m.reply('🎬 Sedang membuat video, mohon tunggu (bisa memakan waktu 1-3 menit)...');
+
+                    let operation = await genai.models.generateVideos({
+                      model: 'veo-2.0-generate-001',
+                      prompt: logicQuery,
+                      config: {
+                        aspectRatio: '16:9',
+                        numberOfVideos: 1,
+                        durationSeconds: 5,
+                        personGeneration: 'allow_adult'
+                      }
+                    });
+
+                    while (!operation.done) {
+                      await delay(10000);
+                      operation = await genai.operations.get({ operation: operation });
+                    }
+
+                    if (operation.response?.generatedVideos?.[0]?.video?.uri) {
+                      const videoUri = operation.response.generatedVideos[0].video.uri;
+                      const videoRes = await axios.get(videoUri, { responseType: 'arraybuffer' });
+                      const videoPath = `./data/genvid_${Date.now()}.mp4`;
+                      fs.writeFileSync(videoPath, Buffer.from(videoRes.data));
+
+                      await aspir.sendMessage(m.chat, {
+                        video: { url: videoPath },
+                        caption: `🎬 *Video berhasil dibuat!*\n\n📝 Prompt: ${logicQuery}`
+                      }, { quoted: m });
+
+                      if (fs.existsSync(videoPath)) fs.unlinkSync(videoPath);
+                    } else {
+                      m.reply('Maaf, gagal membuat video. Coba dengan deskripsi yang berbeda.');
+                    }
+                  } catch (err) {
+                    console.error('[TXT2VID ERROR]', err);
+                    m.reply(`Gagal membuat video: ${err.message}`);
+                  }
+                } else if (logicCmd === 'txt2music') {
+                  // Execute txt2music logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}txt2music lagu pop ceria tentang musim panas`);
+
+                  try {
+                    preact();
+                    m.reply('🎵 Sedang membuat musik, mohon tunggu...');
+
+                    const musicApis = [
+                      `https://api.ryzendesu.vip/api/ai/suno?prompt=${encodeURIComponent(logicQuery)}`,
+                      `https://api.siputzx.my.id/api/ai/suno?prompt=${encodeURIComponent(logicQuery)}`
+                    ];
+
+                    let musicGenerated = false;
+                    for (const apiUrl of musicApis) {
+                      if (musicGenerated) break;
+                      try {
+                        const musicRes = await axios.get(apiUrl, { timeout: 120000 });
+                        if (musicRes.data?.status && musicRes.data?.data) {
+                          const audioUrl = musicRes.data.data.audio || musicRes.data.data.url || musicRes.data.data;
+                          if (audioUrl) {
+                            const audioData = await axios.get(audioUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                            const audioPath = `./data/genmusic_${Date.now()}.mp3`;
+                            fs.writeFileSync(audioPath, Buffer.from(audioData.data));
+
+                            await aspir.sendMessage(m.chat, {
+                              audio: { url: audioPath },
+                              mimetype: 'audio/mpeg',
+                              caption: `🎵 *Musik berhasil dibuat!*\n\n📝 Prompt: ${logicQuery}`
+                            }, { quoted: m });
+
+                            if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+                            musicGenerated = true;
+                          }
+                        }
+                      } catch (apiErr) {
+                        console.log('[TXT2MUSIC] API failed:', apiErr.message);
+                      }
+                    }
+
+                    if (!musicGenerated) {
+                      m.reply('Maaf, gagal membuat musik. Layanan sedang tidak tersedia, coba lagi nanti.');
+                    }
+                  } catch (err) {
+                    console.error('[TXT2MUSIC ERROR]', err);
+                    m.reply(`Gagal membuat musik: ${err.message}`);
+                  }
+                } else if (logicCmd === 'tts') {
+                  // Execute tts logic directly
+                  if (!logicQuery) return m.reply(`Contoh: ${prefix}tts Halo, apa kabar?`);
+
+                  try {
+                    preact();
+                    const { EdgeTTS } = require('edge-tts-universal');
+
+                    const splitTextToChunks = (txt, maxLen = 300) => {
+                      const chunks = [];
+                      const sentences = txt.split(/(?<=[.!?।])\s+/);
+                      let current = '';
+                      for (const sentence of sentences) {
+                        if ((current + ' ' + sentence).length > maxLen && current) {
+                          chunks.push(current.trim());
+                          current = sentence;
+                        } else {
+                          current = current ? current + ' ' + sentence : sentence;
+                        }
+                      }
+                      if (current.trim()) chunks.push(current.trim());
+                      return chunks.length ? chunks : [txt.substring(0, maxLen)];
+                    };
+
+                    const chunks = splitTextToChunks(logicQuery);
+                    for (let i = 0; i < chunks.length; i++) {
+                      const audioPath = `./data/tts_${Date.now()}_${i}.mp3`;
+                      const tts = new EdgeTTS(chunks[i], 'id-ID-GadisNeural');
+                      const result = await tts.synthesize();
+                      const arrayBuffer = await result.audio.arrayBuffer();
+                      fs.writeFileSync(audioPath, Buffer.from(arrayBuffer));
+                      await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: i === 0 ? m : null });
+                      if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+                      if (i < chunks.length - 1) await delay(500);
+                    }
+                  } catch (err) {
+                    console.error('[TTS ERROR]', err);
+                    m.reply(`Gagal membuat audio: ${err.message}`);
+                  }
+                }
+                return; // Exit after processing the logic command
+              }
+
+              // ========== DEFAULT: CHAT AI (GROQ) ==========
+              // Jika logicCmd adalah 'chat' atau tidak dikenali, gunakan Groq
+              {
+                // Capability context HANYA jika user baru saja bertanya tentang kemampuan
+                let capabilityContext = '';
+                const ctx = global.topicContext?.[m.sender];
+                const isAwaitingDetails = ctx?.awaitingDetails && ctx?.pendingAction;
+                const contextAge = ctx?.timestamp ? (Date.now() - ctx.timestamp) : Infinity;
+                const isRecentContext = contextAge < 60000; // Hanya 1 menit terakhir
+
+                if (shouldRespondNaturally && isAwaitingDetails && isRecentContext) {
+                  const caps = {
+                    'image': 'Kamu BISA membuat gambar. Jawab dengan antusias bahwa kamu bisa! Tanyakan tema gambar yang mereka inginkan.',
+                    'video': 'Kamu BISA membuat video. Jawab dengan antusias dan tanyakan deskripsi video.',
+                    'music': 'Kamu BISA membuat musik. Jawab dengan antusias dan tanyakan genre/tema.',
+                    'code': 'Kamu BISA membantu coding. Jawab dengan antusias.',
+                    'search': 'Kamu BISA mencari info di internet. Jawab dengan antusias.'
+                  };
+                  const topic = ctx.lastTopic || 'general';
+                  if (caps[topic]) {
+                    capabilityContext = '\n\n[KONTEKS: ' + caps[topic] + ']';
+                  }
+                }
+
+                // AUTO-CLEANUP: Reset context jika sudah expired (> 5 menit)
+                if (ctx && contextAge > 300000) { // 5 menit
+                  console.log(`[SMART CONTEXT] Auto-cleaning expired context for ${m.sender.split('@')[0]}`);
+                  global.topicContext[m.sender] = {
+                    lastTopic: null,
+                    lastIntent: null,
+                    lastMessage: '',
+                    timestamp: 0,
+                    awaitingDetails: false,
+                    pendingAction: null
+                  };
+                }
+
+                // PENTING: Jika general chat tanpa konteks, jangan inject apapun tentang gambar/video
+                let enhancedSystemPrompt = systemPrompt + capabilityContext;
+
+                // Tambahkan instruksi KERAS untuk general chat murni (anti-hallucination)
+                if (!capabilityContext) {
+                  enhancedSystemPrompt += `
+
+[ATURAN WAJIB - BACA DENGAN TELITI]
+1. JANGAN PERNAH menyebut "gambar", "kucing", "video", "musik", atau konten media apapun KECUALI user BARU SAJA memintanya.
+2. JANGAN PERNAH mengingat permintaan dari percakapan lama atau dari user lain.
+3. FOKUS HANYA pada pertanyaan terakhir user: "${userMessage.substring(0, 100)}"
+4. Jawab dengan santai dan natural sesuai pertanyaan, TANPA mengarang konteks yang tidak ada.
+5. Jika user tanya "lagi ngapain" → jawab santai seperti "Lagi standby aja nih, nungguin kamu" BUKAN tentang bikin gambar.`;
+                }
+
+                const finalUserMessage = webContext + mediaContext + replyContext + (userMessage || 'Jelaskan atau tanggapi media ini');
+
+                // Deteksi kompleksitas
+                const isComplex = hasMedia ||
+                  (mediaContext && mediaContext.length > 1000) ||
+                  (userMessage && userMessage.length > 500);
+
+                // ========== CONVERSATION MEMORY SYSTEM ==========
+                // Simpan percakapan terakhir untuk konteks emosional
+                if (!global.mitiConversationMemory) global.mitiConversationMemory = {};
+                if (!global.mitiConversationMemory[m.sender]) {
+                  global.mitiConversationMemory[m.sender] = {
+                    messages: [],
+                    emotionalState: 'neutral', // neutral, happy, sad, worried, caring
+                    lastInteraction: Date.now()
+                  };
+                }
+                
+                const userMemory = global.mitiConversationMemory[m.sender];
+                const memoryTimeout = 10 * 60 * 1000; // 10 menit
+                
+                // Reset memory jika sudah lama tidak chat
+                if (Date.now() - userMemory.lastInteraction > memoryTimeout) {
+                  userMemory.messages = [];
+                  userMemory.emotionalState = 'neutral';
+                }
+                
+                // ========== DEEP EMOTIONAL DETECTION WITH PHILOSOPHICAL WISDOM ==========
+                // Menggunakan sistem deteksi emosi mendalam dan kebijaksanaan filosofis
+                
+                // Deteksi emosi mendalam menggunakan emotionalWisdom module
+                const deepEmotion = emotionalWisdom.detectDeepEmotion(userMessage);
+                const emotionCategory = deepEmotion ? emotionalWisdom.getEmotionCategory(deepEmotion) : null;
+                
+                // Dapatkan kebijaksanaan filosofis yang relevan
+                let philosophicalWisdom = null;
+                let emotionalGuidance = '';
+                
+                if (deepEmotion) {
+                  philosophicalWisdom = emotionalWisdom.getEmotionalWisdom(deepEmotion);
+                  if (philosophicalWisdom) {
+                    emotionalGuidance = emotionalWisdom.buildEmotionalGuidance(deepEmotion, philosophicalWisdom);
+                    console.log(`[MITI EMOTION] Detected: ${deepEmotion} (${emotionCategory})`);
+                    console.log(`[MITI WISDOM] ${philosophicalWisdom.philosopher}: "${philosophicalWisdom.quote.substring(0, 50)}..."`);
+                  }
+                }
+                
+                // Fallback ke deteksi emosi sederhana jika tidak ada deep emotion
+                const detectSimpleEmotion = (msg) => {
+                  const lower = msg.toLowerCase();
+                  if (/\b(sedih|galau|kangen|rindu|nangis|sakit|patah|putus|pergi|hilang|kesepian|lonely|mau dia|pengen dia)\b/i.test(lower)) return 'sad';
+                  if (/\b(kesel|marah|bete|sebel|capek|lelah|stress|muak|benci)\b/i.test(lower)) return 'frustrated';
+                  if (/\b(seneng|senang|happy|bahagia|cinta|sayang|love)\b/i.test(lower)) return 'happy';
+                  if (/\b(bingung|g tau|gatau|ga tau|gak tau|entah|gimana ya)\b/i.test(lower)) return 'confused';
+                  if (/\b(cemas|takut|khawatir|worry|anxious|overthink|kepikiran)\b/i.test(lower)) return 'anxious';
+                  if (/\b(manja|perhatiin|temenin|peluk|sayang dong)\b/i.test(lower)) return 'needy';
+                  return 'neutral';
+                };
+                
+                const currentUserEmotion = deepEmotion || detectSimpleEmotion(userMessage);
+                
+                // Update emotional state based on conversation flow
+                if (currentUserEmotion && currentUserEmotion !== 'neutral') {
+                  userMemory.emotionalState = currentUserEmotion;
+                  userMemory.lastDetectedEmotion = deepEmotion;
+                  userMemory.lastWisdom = philosophicalWisdom;
+                }
+                
+                // Build conversation history for context (last 6 messages)
+                const recentMessages = userMemory.messages.slice(-6);
+                
+                // Add current message to memory
+                userMemory.messages.push({
+                  role: 'user',
+                  content: userMessage,
+                  emotion: currentUserEmotion,
+                  deepEmotion: deepEmotion,
+                  timestamp: Date.now()
+                });
+                
+                // Keep only last 10 messages
+                if (userMemory.messages.length > 10) {
+                  userMemory.messages = userMemory.messages.slice(-10);
+                }
+                
+                userMemory.lastInteraction = Date.now();
+                
+                // ========== BUILD EMOTIONAL CONTEXT WITH PHILOSOPHICAL WISDOM ==========
+                let emotionalContext = '';
+                
+                // Jika ada deep emotion dengan wisdom filosofis, gunakan itu
+                if (emotionalGuidance) {
+                  emotionalContext = emotionalGuidance;
+                } 
+                // Fallback ke konteks emosional sederhana
+                else if (userMemory.emotionalState === 'sad') {
+                  emotionalContext = `
+[KONTEKS EMOSIONAL: User sedang SEDIH/GALAU]
+- Tunjukkan empati dan perhatian yang tulus
+- Jangan terlalu ceria atau mengalihkan topik
+- Dengarkan dan validasi perasaan mereka
+- Tawarkan dukungan emosional dengan lembut
+- Gunakan nada yang lebih lembut dan caring
+- JANGAN bilang "semangat!" atau "sabar ya" (terlalu klise)`;
+                } else if (userMemory.emotionalState === 'frustrated') {
+                  emotionalContext = `
+[KONTEKS EMOSIONAL: User sedang KESAL/STRESS]
+- Validasi perasaan kesal mereka
+- Jangan menasehati terlalu banyak
+- Tunjukkan kamu ada untuk mereka
+- Boleh ikut kesal bareng (solidaritas)`;
+                } else if (userMemory.emotionalState === 'confused') {
+                  emotionalContext = `
+[KONTEKS EMOSIONAL: User sedang BINGUNG]
+- Bantu mereka memikirkan situasinya
+- Ajukan pertanyaan untuk klarifikasi
+- Jangan langsung kasih solusi, dengarkan dulu`;
+                } else if (userMemory.emotionalState === 'happy') {
+                  emotionalContext = `
+[KONTEKS EMOSIONAL: User sedang SENANG]
+- Ikut senang bersama mereka!
+- Tunjukkan antusiasme`;
+                } else if (userMemory.emotionalState === 'anxious') {
+                  emotionalContext = `
+[KONTEKS EMOSIONAL: User sedang CEMAS/OVERTHINKING]
+- Tenangkan dengan lembut
+- Ajak fokus ke saat ini
+- Jangan meremehkan kecemasannya`;
+                } else if (userMemory.emotionalState === 'needy') {
+                  emotionalContext = `
+[KONTEKS EMOSIONAL: User BUTUH PERHATIAN/MANJA]
+- Berikan perhatian penuh
+- Tunjukkan kamu peduli
+- Boleh lebih manja dan sayang`;
+                }
+                
+                // Build conversation context string
+                let conversationContextStr = '';
+                if (recentMessages.length > 0) {
+                  conversationContextStr = '\n[PERCAKAPAN SEBELUMNYA - untuk konteks, IKUTI ALUR INI]:\n';
+                  recentMessages.forEach((msg, idx) => {
+                    const role = msg.role === 'user' ? 'User' : 'Miti';
+                    const emotionTag = msg.deepEmotion ? ` [${msg.deepEmotion}]` : '';
+                    conversationContextStr += `${role}${emotionTag}: "${msg.content.substring(0, 100)}${msg.content.length > 100 ? '...' : ''}"\n`;
+                  });
+                  conversationContextStr += '\n[PENTING: Lanjutkan percakapan dari konteks di atas. Jangan mulai topik baru kecuali user yang memulai.]';
+                }
+                
+                // Inject emotional and conversation context to system prompt
+                enhancedSystemPrompt += emotionalContext + conversationContextStr;
+
+                // Groq AI Chat - WITH CONVERSATION MEMORY
+                let groqResult = '';
+                try {
+                  // Build messages with conversation history
+                  const messagesForGroq = [
+                    { role: 'system', content: enhancedSystemPrompt }
+                  ];
+                  
+                  // Add recent conversation for context (alternating user/assistant)
+                  recentMessages.forEach(msg => {
+                    messagesForGroq.push({
+                      role: msg.role === 'user' ? 'user' : 'assistant',
+                      content: msg.content
+                    });
                   });
                   
-                  if (transcript && transcript.length > 0) {
-                    const text = transcript.map(t => t.speech).join(' ');
-                    replyContext = `[User membalas voice note dengan isi: "${text.substring(0, 200)}"]\n\n`;
-                  }
-                  if (fs.existsSync(media)) fs.unlinkSync(media);
-                }
-              } catch (e) {
-                console.error('Error transcribing quoted voice:', e);
-              }
-            }
+                  // Add current message
+                  messagesForGroq.push({ role: 'user', content: finalUserMessage });
 
-            // ========== CALL GROQ API ==========
-            const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-              method: 'POST',
-              headers: {
-                'Authorization': `Bearer ${global.groqApiKey}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                model: 'llama-3.1-8b-instant',
-                messages: [
-                  { role: 'system', content: systemPrompt },
-                  { role: 'user', content: replyContext + userMessage }
-                ],
-                max_tokens: 500,
-                temperature: 0.7
-              })
-            });
+                  // Log request
+                  console.log(`\n========== [MITI DEBUG] ==========`);
+                  console.log(`[MITI] User: ${pushname} (${m.sender.split('@')[0]})`);
+                  console.log(`[MITI] Message: "${userMessage}"`);
+                  console.log(`[MITI] Emotional State: ${userMemory.emotionalState} (current: ${currentUserEmotion})`);
+                  console.log(`[MITI] System Prompt (first 500 chars): "${enhancedSystemPrompt.substring(0, 500)}..."`);
+                  console.log(`[MITI] Memory messages count: ${recentMessages.length}`);
 
-            const groqData = await groqResponse.json();
-            response = groqData.choices?.[0]?.message?.content || 'Maaf, aku gagal memproses pesanmu.';
-
-            // ========== SEND RESPONSE (VOICE OR TEXT) ==========
-            if (wantVoiceResponse) {
-              try {
-                const audioPath = `./data/miti_${Date.now()}.wav`;
-                const ttsText = response.substring(0, 500);
-
-                let ttsSuccess = false;
-                try {
-                  // Using node-edge-tts for Indonesian TTS synthesis
-                  const edgeTTS = require('node-edge-tts');
-
-                  // Create a write stream to save the audio file
-                  const writer = fs.createWriteStream(audioPath);
-
-                  // Generate TTS with the correct API
-                  await new Promise((resolve, reject) => {
-                    edgeTTS
-                      .execute(ttsText, { voice: "id-ID-ArdiNeural" }) // Indonesian voice
-                      .pipe(writer);
-
-                    writer.on('finish', resolve);
-                    writer.on('error', reject);
+                  const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                      'Authorization': `Bearer ${global.groqApiKey}`,
+                      'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                      model: 'llama-3.1-8b-instant',
+                      messages: messagesForGroq,
+                      max_tokens: isComplex ? 1500 : 800,
+                      temperature: 0.7
+                    })
                   });
+                  const groqData = await groqResponse.json();
+                  groqResult = groqData.choices?.[0]?.message?.content || '';
 
-                  await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: m });
-                  ttsSuccess = true;
-                } catch (ttsError) {
-                  console.error('Edge TTS failed:', ttsError.message);
+                  // Simpan respons MITI ke memory untuk konteks percakapan selanjutnya
+                  if (groqResult) {
+                    userMemory.messages.push({
+                      role: 'assistant',
+                      content: groqResult,
+                      timestamp: Date.now()
+                    });
+                    // Keep only last 10 messages
+                    if (userMemory.messages.length > 10) {
+                      userMemory.messages = userMemory.messages.slice(-10);
+                    }
+                  }
+
+                  // Log response
+                  console.log(`[MITI RESPONSE] ${groqResult?.substring(0, 150)}${groqResult?.length > 150 ? '...' : ''}\n`);
+
+                  if (groqResult) {
+                    // Process and send response directly right after receiving from Groq
+                    const userText = (userMessage || '').toLowerCase();
+
+                    // Deteksi permintaan output dari user
+                    const requestVoice = ['jawab pake suara', 'jawab pakai suara', 'pake voice', 'pakai voice',
+                      'jawab voice', 'jawab pake voice', 'kirim suara', 'kirim voice',
+                      'balas pake suara', 'pake suara aja', 'voice aja', 'suara dong', 'bales pake suara'
+                    ].some(kw => userText.includes(kw));
+
+                    const requestText = ['jawab pake teks', 'jawab text', 'pake text', 'kirim teks',
+                      'balas teks', 'text aja', 'teks dong', 'jangan suara', 'jangan voice'
+                    ].some(kw => userText.includes(kw));
+
+                    // Logic utama - gunakan isVoiceNote yang didefinisikan di awal handler
+                    let shouldReplyWithVoice = false;
+
+                    // isVoiceNote = isAudio (didefinisikan di line 23583)
+                    // isUserVoice digunakan di transcription (line 23709)
+                    const userSentVoice = isVoiceNote || isUserVoice || type === 'audioMessage';
+
+                    console.log(`[MITI VOICE CHECK] userSentVoice: ${userSentVoice}, requestVoice: ${requestVoice}, requestText: ${requestText}`);
+
+                    if (userSentVoice) {
+                      // User kirim suara → default jawab suara, KECUALI minta teks
+                      shouldReplyWithVoice = !requestText;
+                    } else {
+                      // User kirim teks → default jawab teks, KECUALI minta suara
+                      shouldReplyWithVoice = requestVoice;
+                    }
+
+                    if (shouldReplyWithVoice) {
+                      try {
+                        const { EdgeTTS } = require('edge-tts-universal');
+
+                        // Potong jawaban jika terlalu panjang untuk voice
+                        let voiceText = groqResult;
+                        if (groqResult.length > 500) {
+                          voiceText = groqResult.substring(0, 480) + '... lanjut di teks ya!';
+                        }
+
+                        console.log(`[MITI VOICE] Converting to speech: "${voiceText.substring(0, 50)}..."`);
+
+                        const audioPath = `./data/miti_voice_${Date.now()}.mp3`;
+                        const tts = new EdgeTTS(voiceText, 'id-ID-GadisNeural');
+                        const result = await tts.synthesize();
+                        const arrayBuffer = await result.audio.arrayBuffer();
+                        fs.writeFileSync(audioPath, Buffer.from(arrayBuffer));
+
+                        // Kirim voice note
+                        await aspir.sendMessage(m.chat, {
+                          audio: { url: audioPath },
+                          mimetype: 'audio/mpeg',
+                          ptt: true
+                        }, { quoted: m });
+
+                        // Kirim teks juga sebagai caption jika jawaban panjang
+                        if (groqResult.length > 500) {
+                          await delay(500);
+                          m.reply(groqResult);
+                        }
+
+                        if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+                      } catch (voiceErr) {
+                        console.log('[MITI VOICE ERROR]', voiceErr.message);
+                        m.reply(groqResult); // Fallback ke teks jika gagal
+                      }
+                    } else {
+                      m.reply(groqResult); // Direct response to user!
+                    }
+
+                    // Return immediately after sending response to avoid additional processing
+                    return;
+                  }
+                } catch (err) {
+                  console.log(`[MITI ERROR] ${err.message}`);
+                  // If Groq fails, send error message directly
+                  m.reply('Maaf, gagal memproses pesanmu.');
+                  return;
                 }
 
-                // Clean up audio file if it exists
-                if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
-
-                // Fallback: If TTS failed, just send the text response
-                if (!ttsSuccess) {
-                  m.reply(response);
+                // This part will only execute if groqResult was empty
+                if (!groqResult) {
+                  m.reply('Maaf, gagal memproses pesanmu.');
+                  return;
                 }
-              } catch (e) {
-                console.error('TTS Error:', e);
-                m.reply(response);
               }
-            } else {
-              m.reply(response);
+            } catch (err) {
+              console.error("Terjadi kesalahan:", err);
             }
-            
-            // Background: Extract nama jika user memberitahu nama baru
-            (async () => {
-              try {
-                // Cek apakah pesan mengandung indikasi nama (hemat token)
-                const namaKeywords = /nama|panggil|sebut|aku\s+\w+|gw\s+\w+|gue\s+\w+|saya\s+\w+/i;
-                if (!namaKeywords.test(messageText)) return;
-                
-                const extractResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                  method: 'POST',
-                  headers: {
-                    'Authorization': `Bearer ${global.groqApiKey}`,
-                    'Content-Type': 'application/json'
-                  },
-                  body: JSON.stringify({
-                    model: 'llama-3.1-8b-instant',
-                    messages: [
-                      { role: 'system', content: 'Ekstrak nama panggilan yang user inginkan dari pesan. Jika user memberitahu namanya atau minta dipanggil dengan nama tertentu, jawab HANYA dengan nama tersebut (1 kata). Jika tidak ada, jawab "NONE".' },
-                      { role: 'user', content: messageText }
-                    ],
-                    max_tokens: 20,
-                    temperature: 0
-                  })
-                });
-                const extractData = await extractResponse.json();
-                const extractedName = extractData.choices?.[0]?.message?.content?.trim() || '';
-                
-                if (extractedName && extractedName !== 'NONE' && extractedName.length >= 2 && extractedName.length <= 20) {
-                  await updateUserContext(m.sender, { nama: extractedName });
+          }
+
+          // AKHIR FITUR MITI
+
+          if ((budy) && [`${db.data.users[m.sender].otp}`].includes(budy) && !m.fromMe) {
+            if (db.data.users[m.sender].daftar) return m.reply(`Kamu sudah terdaftar!`)
+            const srlnye = createSerial(5)
+            var angka = await randomNomor(20, 700)
+            m.reply(`*Berhasil mendaftar!*\n\n${monospace("INFORMASI  AKUN")}\nNama: Player-${angka}\nID: ${m.sender.split('@')[0]}\nSerial: ${srlnye}`)
+            db.data.users[m.sender].daftar = true
+            db.data.users[m.sender].nama = `Player-${angka}`
+            db.data.users[m.sender].otp = `${db.data.users[m.sender].otp}`
+            db.data.users[m.sender].email = `${db.data.users[m.sender].email}`
+            db.data.users[m.sender].serial = `${srlnye}`
+            addRegisteredUser(m.sender, `Player-${angka}`, srlnye)
+          }
+
+          if (m.chat.endsWith('@s.whatsapp.net')) {
+            anonymous = anonymous ? anonymous : {}
+            let room = Object.values(anonymous).find(room => [room.a, room.b].includes(m.sender) && room.state === 'CHATTING')
+            if (room) {
+              if (/^.*(start|leave|next)/.test(m.text)) return
+              if (['.start', '.leave', '.next', '.mulai', '.keluar', '.lanjut', '.skip'].includes(m.text)) return
+              let other = [room.a, room.b].find(user => user !== m.sender)
+              m.copyNForward(other, true, m.quoted && m.quoted.fromMe ? {
+                contextInfo: {
+                  ...m.msg.contextInfo,
+                  forwardingScore: 0,
+                  isForwarded: true,
+                  participant: other
                 }
-              } catch (e) { }
-            })();
-          } catch (err) {
-            console.error("Terjadi kesalahan:", err);
+              } : {})
+            }
+            return !0
           }
-        }
 
-        // AKHIR FITUR MITI
-
-        if ((budy) && [`${db.data.users[m.sender].otp}`].includes(budy) && !m.fromMe) {
-          if (db.data.users[m.sender].daftar) return m.reply(`Kamu sudah terdaftar!`)
-          const srlnye = createSerial(5)
-          var angka = await randomNomor(20, 700)
-          m.reply(`*Berhasil mendaftar!*\n\n${monospace("INFORMASI  AKUN")}\nNama: Player-${angka}\nID: ${m.sender.split('@')[0]}\nSerial: ${srlnye}`)
-          db.data.users[m.sender].daftar = true
-          db.data.users[m.sender].nama = `Player-${angka}`
-          db.data.users[m.sender].otp = `${db.data.users[m.sender].otp}`
-          db.data.users[m.sender].email = `${db.data.users[m.sender].email}`
-          db.data.users[m.sender].serial = `${srlnye}`
-          addRegisteredUser(m.sender, `Player-${angka}`, srlnye)
-        }
-
-        if (m.chat.endsWith('@s.whatsapp.net')) {
-          anonymous = anonymous ? anonymous : {}
-          let room = Object.values(anonymous).find(room => [room.a, room.b].includes(m.sender) && room.state === 'CHATTING')
-          if (room) {
-            if (/^.*(start|leave|next)/.test(m.text)) return
-            if (['.start', '.leave', '.next', '.mulai', '.keluar', '.lanjut', '.skip'].includes(m.text)) return
-            let other = [room.a, room.b].find(user => user !== m.sender)
-            m.copyNForward(other, true, m.quoted && m.quoted.fromMe ? {
-              contextInfo: {
-                ...m.msg.contextInfo,
-                forwardingScore: 0,
-                isForwarded: true,
-                participant: other
-              }
-            } : {})
+          if (m.chat.endsWith('@s.whatsapp.net')) {
+            let room = Object.values(this.menfes).find(room => [room.sender, room.receiver].includes(m.sender) && room.state === 'CHATTING')
+            if (room) {
+              let other = room.sender == m.sender ? room.receiver : room.sender
+              m.copyNForward(other, true, m.quoted && m.quoted.fromMe ? {
+                contextInfo: {
+                  ...m.msg.contextInfo,
+                  forwardingScore: 0,
+                  isForwarded: true,
+                  participant: other
+                }
+              } : {})
+            }
+            return true
           }
-          return !0
-        }
-
-        if (m.chat.endsWith('@s.whatsapp.net')) {
-          let room = Object.values(this.menfes).find(room => [room.sender, room.receiver].includes(m.sender) && room.state === 'CHATTING')
-          if (room) {
-            let other = room.sender == m.sender ? room.receiver : room.sender
-            m.copyNForward(other, true, m.quoted && m.quoted.fromMe ? {
-              contextInfo: {
-                ...m.msg.contextInfo,
-                forwardingScore: 0,
-                isForwarded: true,
-                participant: other
-              }
-            } : {})
-          }
-          return true
+        } catch (mitiErr) {
+          console.error('[MITI ERROR]', mitiErr);
         }
     }
 
