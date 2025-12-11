@@ -1,29 +1,14 @@
 {
   "users": {
-    "120363390274692764@newsletter": {
-      "daftar": false,
-      "nama": "No Name",
-      "otp": 6238,
-      "email": "-",
-      "serial": "-",
-      "aspir": false,
-      "banned": false,
-      "lastUnregTime": 1765312090914,
-      "gold": 0,
-      "saldo": 0,
-      "limit": 0,
-      "level": 0,
-      "exp": 0
-    },
     "6285179657604@s.whatsapp.net": {
       "daftar": false,
       "nama": "No Name",
-      "otp": 7065,
+      "otp": 9814,
       "email": "-",
       "serial": "-",
       "aspir": false,
       "banned": false,
-      "lastUnregTime": 1765312091970,
+      "lastUnregTime": 1765471579936,
       "gold": 0,
       "saldo": 0,
       "limit": 0,
@@ -35,29 +20,20 @@
     "6285778216386@s.whatsapp.net": {
       "daftar": false,
       "nama": "Alstear",
-      "otp": 1253,
+      "otp": 4523,
       "email": "-",
       "serial": "-",
       "aspir": true,
       "banned": false,
-      "lastUnregTime": 1765312097972,
+      "lastUnregTime": 1765471584562,
       "gold": 0,
       "saldo": 0,
       "limit": 0,
       "level": 0,
-      "exp": 0,
-      "aiName": "Miti",
-      "aiRole": ""
+      "exp": 0
     }
   },
   "chats": {
-    "120363390274692764@newsletter": {
-      "antilink": false,
-      "antilinkgc": false,
-      "mute": false,
-      "nsfw": false,
-      "antispamwarn": true
-    },
     "6285778216386@s.whatsapp.net": {
       "antilink": false,
       "antilinkgc": false,

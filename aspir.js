@@ -21,10 +21,30 @@ const util = require('util')
 const yts = require('yt-search')
 const QRCode = require('qrcode')
 const Gemini = require('btch-gemini')
+const { InferenceClient } = require('@huggingface/inference')
 const { fromBuffer } = require('file-type')
 const { exec, execSync } = require('child_process')
 
 //==========================
+
+// Helper function untuk safe delete file di Windows (menghindari EBUSY error)
+const safeUnlink = (filePath, retries = 3, delayMs = 500) => {
+  const tryUnlink = (attempt) => {
+    setTimeout(() => {
+      try {
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
+      } catch (err) {
+        if (err.code === 'EBUSY' && attempt < retries) {
+          tryUnlink(attempt + 1);
+        } else if (err.code !== 'ENOENT') {
+        }
+      }
+    }, delayMs * attempt);
+  };
+  tryUnlink(0);
+};
 
 const getDatabasePath = () => join(__dirname, 'data', 'db', 'database.json');
 
@@ -164,7 +184,7 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
     const allowedBotNumber = '6288210545011@s.whatsapp.net';
     // Grup khusus yang hanya boleh diakses oleh bot tertentu
     const restrictedGroupId = '120363284334949229@g.us';
-    const restrictedBotNumber = '6285763024326@s.whatsapp.net';
+    const restrictedBotNumber = '6285179657604@s.whatsapp.net';
     const botNumber = await aspir.decodeJid(aspir.user.id)
 
     // GLOBAL CHECK: Di grup restricted, hanya bot dengan nomor tertentu yang bisa respon
@@ -283,6 +303,10 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
       let isNumber = x => typeof x === 'number' && !isNaN(x)
       let user = global.db.data.users[m.sender]
       if (typeof user !== 'object') global.db.data.users[m.sender] = {}
+      // Nomor yang autoai default ON
+      const autoaiDefaultOn = ['6285778216386@s.whatsapp.net']
+      const isAutoaiDefaultOn = autoaiDefaultOn.includes(m.sender)
+
       if (user) {
         if (!('daftar' in user)) user.daftar = false
         if (!('nama' in user)) user.nama = `${pushname}`
@@ -290,7 +314,7 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
         if (!('email' in user)) user.email = '-'
         if (!('serial' in user)) user.serial = '-'
         if (!('banned' in user)) user.banned = false
-        if (!('aspir' in user)) user.aspir = false
+        if (!('aspir' in user)) user.aspir = isAutoaiDefaultOn ? true : false
         if (!('aiName' in user)) user.aiName = 'Miti'
         if (!('aiRole' in user)) user.aiRole = ''
         if (!('lastUnregTime' in user)) user.lastUnregTime = currentTimee
@@ -305,7 +329,7 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
         otp: randomNomor(1000, 9999),
         email: '-',
         serial: '-',
-        aspir: false,
+        aspir: isAutoaiDefaultOn ? true : false,
         banned: false,
         lastUnregTime: currentTimee,
         gold: 0,
@@ -2451,6 +2475,338 @@ Hasil draw, tidak ada pemenang!`
     }
 
     switch (command) {
+
+      // ========== OWNER COMMANDS: MITI NGAMBEK POINTS ==========
+      case 'setpoint': {
+        if (!isOwner) return;
+
+        const { MongoClient } = require('mongodb');
+        const mongoUri = global.mongoUri;
+
+        let targetUser = null;
+        let newPoints = parseInt(args[0]) || 0;
+
+        // Cek target: reply, mention, atau args
+        if (m.quoted && m.quoted.sender) {
+          targetUser = m.quoted.sender;
+          newPoints = parseInt(args[0]) || 0;
+        } else if (m.mentionedJid && m.mentionedJid.length > 0) {
+          targetUser = m.mentionedJid[0];
+          newPoints = parseInt(args[0]) || parseInt(args[1]) || 0;
+        } else if (args[0] && args[1]) {
+          targetUser = args[0].replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+          newPoints = parseInt(args[1]) || 0;
+        } else if (args[0]) {
+          // Self test: setpoint 5
+          targetUser = m.sender;
+          newPoints = parseInt(args[0]) || 0;
+        }
+
+        if (!targetUser) {
+          m.reply('*Format:*\n• Reply: .setpoint [angka]\n• Mention: .setpoint @user [angka]\n• Manual: .setpoint [nomor] [angka]\n• Self: .setpoint [angka]');
+          return;
+        }
+
+        // Update cache
+        if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
+        global.mitiNgambekPoints[targetUser] = newPoints;
+
+        // Update MongoDB
+        let client;
+        try {
+          client = new MongoClient(mongoUri);
+          await client.connect();
+          const db = client.db('myDatabase');
+          const collection = db.collection('mitiNgambekPoints');
+          await collection.updateOne(
+            { oderId: targetUser },
+            { $set: { oderId: targetUser, ngambekPoints: newPoints, lastUpdated: new Date() } },
+            { upsert: true }
+          );
+          m.reply(`✅ Point ngambek @${targetUser.split('@')[0]} = *${newPoints}*`);
+        } catch (err) {
+          // Tetap update cache meski MongoDB gagal
+          m.reply(`✅ Point @${targetUser.split('@')[0]} = *${newPoints}* (cache only: ${err.message})`);
+        } finally {
+          if (client) await client.close();
+        }
+      }
+        break
+
+      case 'cekpoint': {
+        if (!isOwner) return;
+
+        const { MongoClient } = require('mongodb');
+        const mongoUri = global.mongoUri;
+
+        let targetUser = null;
+
+        if (m.quoted && m.quoted.sender) {
+          targetUser = m.quoted.sender;
+        } else if (m.mentionedJid && m.mentionedJid.length > 0) {
+          targetUser = m.mentionedJid[0];
+        } else {
+          targetUser = m.sender;
+        }
+
+        if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
+        let points = global.mitiNgambekPoints[targetUser];
+
+        // Jika tidak ada di cache, cek MongoDB
+        if (points === undefined) {
+          let client;
+          try {
+            client = new MongoClient(mongoUri);
+            await client.connect();
+            const db = client.db('myDatabase');
+            const collection = db.collection('mitiNgambekPoints');
+            const userData = await collection.findOne({ oderId: targetUser });
+            points = userData?.ngambekPoints || 0;
+            global.mitiNgambekPoints[targetUser] = points;
+          } catch (err) {
+            points = 0;
+          } finally {
+            if (client) await client.close();
+          }
+        }
+
+        m.reply(`📊 Point @${targetUser.split('@')[0]}: *${points}*`);
+      }
+        break
+
+      // ========== BUKTI TRAKTIR MITI ==========
+      case 'bukti': {
+        const senderId = m.sender;
+
+        // Cek apakah ada pending traktir
+        if (!global.mitiTraktirPending) global.mitiTraktirPending = {};
+        const pendingData = global.mitiTraktirPending[senderId];
+
+        if (!pendingData) {
+          m.reply('Kamu belum minta traktir. Ketik "traktir makan" ke Miti dulu ya~');
+          return;
+        }
+
+        // Cek apakah ada gambar
+        const hasImage = m.mtype === 'imageMessage' || (m.quoted && m.quoted.mtype === 'imageMessage');
+        if (!hasImage) {
+          m.reply('Kirim gambar bukti transfer dengan caption .bukti');
+          return;
+        }
+
+        const ownerNumber = '6285715838565@s.whatsapp.net';
+
+        // Cek apakah pending masih valid (< 30 menit)
+        if (Date.now() - pendingData.timestamp > 30 * 60 * 1000) {
+          delete global.mitiTraktirPending[senderId];
+          m.reply('Hmph! Udah expired tuh! Mau traktir lagi? Bilang aja ke Miti~ 😤');
+          return;
+        }
+
+        m.reply('Oke, bukti transfernya udah aku terima! Tunggu ya, lagi dicek... 🔍');
+
+        try {
+          // Download gambar
+          const mediaPath = await aspir.downloadAndSaveMediaMessage(m.quoted || m, `traktir_${Date.now()}`);
+          const media = fs.readFileSync(mediaPath);
+
+          // Generate unique ID untuk validasi
+          const validationId = `traktir_${senderId.split('@')[0]}_${Date.now()}`;
+
+          // Simpan data pending untuk validasi owner
+          if (!global.mitiTraktirValidation) global.mitiTraktirValidation = {};
+          global.mitiTraktirValidation[validationId] = {
+            senderId: senderId,
+            senderChat: m.chat,
+            points: pendingData.points,
+            timestamp: Date.now()
+          };
+
+          // Kirim ke owner
+          const infoText = `*📋 Validasi Bukti Traktir Miti*
+
+*Dari:* @${senderId.split('@')[0]}
+*Point Ngambek:* ${pendingData.points}
+*Waktu:* ${new Date().toLocaleString('id-ID')}`;
+
+          // Kirim gambar bukti ke owner
+          await aspir.sendMessage(ownerNumber, {
+            image: media,
+            caption: infoText,
+            mentions: [senderId]
+          });
+
+          // Kirim button yang trigger command .minpoint
+          const buttonMessage = {
+            text: `*Pilih nominal transfer:*\n\n_ID: ${validationId}_`,
+            footer: 'Traktir Miti',
+            buttons: [
+              { buttonId: `${prefix}minpoint 1 ${validationId}`, buttonText: { displayText: '💵 Rp 5.000 (-1)' }, type: 1 },
+              { buttonId: `${prefix}minpoint 2 ${validationId}`, buttonText: { displayText: '💵 Rp 10.000 (-2)' }, type: 1 },
+              { buttonId: `${prefix}minpoint 3 ${validationId}`, buttonText: { displayText: '💵 Rp 15.000 (-3)' }, type: 1 }
+            ],
+            headerType: 1
+          };
+
+          const buttonMessage2 = {
+            text: `*Nominal lanjutan:*\n\n_ID: ${validationId}_`,
+            footer: 'Traktir Miti',
+            buttons: [
+              { buttonId: `${prefix}minpoint 4 ${validationId}`, buttonText: { displayText: '💵 Rp 20.000 (-4)' }, type: 1 },
+              { buttonId: `${prefix}minpoint 5 ${validationId}`, buttonText: { displayText: '💵 Rp 25.000+ (-5)' }, type: 1 },
+              { buttonId: `${prefix}tolakpoint ${validationId}`, buttonText: { displayText: '❌ Tolak' }, type: 1 }
+            ],
+            headerType: 1
+          };
+
+          try {
+            await aspir.sendMessage(ownerNumber, buttonMessage);
+            await aspir.sendMessage(ownerNumber, buttonMessage2);
+          } catch (btnErr) {
+            // Fallback ke text biasa jika button gagal
+            await aspir.sendMessage(ownerNumber, {
+              text: `*Reply dengan command:*
+
+.minpoint 1 ${validationId} = Rp 5.000
+.minpoint 2 ${validationId} = Rp 10.000
+.minpoint 3 ${validationId} = Rp 15.000
+.minpoint 4 ${validationId} = Rp 20.000
+.minpoint 5 ${validationId} = Rp 25.000+
+.tolakpoint ${validationId} = Tolak`
+            });
+          }
+
+          // Update pending
+          global.mitiTraktirPending[senderId].validationId = validationId;
+          global.mitiTraktirPending[senderId].waitingApproval = true;
+
+          // Hapus file temp
+          if (fs.existsSync(mediaPath)) fs.unlinkSync(mediaPath);
+
+        } catch (err) {
+          console.log('[BUKTI ERROR]', err.message);
+          m.reply('Gagal mengirim bukti. Coba lagi ya!');
+        }
+      }
+        break
+
+      // ========== VALIDASI TRAKTIR: KURANGI POINT ==========
+      case 'minpoint': {
+        // Hanya nomor 6285715838565 yang bisa acc
+        const traktirAdmin = '6285715838565@s.whatsapp.net';
+        if (m.sender !== traktirAdmin) return;
+
+        const { MongoClient } = require('mongodb');
+        const mongoUri = global.mongoUri;
+
+        // Format: .minpoint [jumlah] (reply pesan user atau quoted)
+        // Atau: .minpoint [jumlah] [validationId]
+        const jumlah = parseInt(args[0]) || 0;
+        const validationIdArg = args[1] || null;
+
+        if (jumlah < 1 || jumlah > 5) {
+          m.reply('*Format:* .minpoint [1-5]\n\n1 = Rp 5.000\n2 = Rp 10.000\n3 = Rp 15.000\n4 = Rp 20.000\n5 = Rp 25.000+');
+          return;
+        }
+
+        // Cari validation ID dari quoted message atau args
+        let validationId = validationIdArg;
+        if (!validationId && m.quoted?.text) {
+          const idMatch = m.quoted.text.match(/ID:\s*(traktir_\d+_\d+)/);
+          if (idMatch) validationId = idMatch[1];
+        }
+
+        if (!validationId || !global.mitiTraktirValidation || !global.mitiTraktirValidation[validationId]) {
+          m.reply('❌ Tidak ada pending traktir. Reply pesan yang ada ID-nya.');
+          return;
+        }
+
+        const validationData = global.mitiTraktirValidation[validationId];
+        const targetSender = validationData.senderId;
+        const targetChat = validationData.senderChat;
+        const currentPoints = validationData.points;
+
+        // Hitung pengurangan
+        const pointsToReduce = jumlah;
+        const newPoints = Math.max(0, currentPoints - pointsToReduce);
+        const nominalMap = { 1: 5000, 2: 10000, 3: 15000, 4: 20000, 5: 25000 };
+        const nominal = nominalMap[jumlah] || 0;
+
+        // Update cache
+        if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
+        global.mitiNgambekPoints[targetSender] = newPoints;
+
+        // Update MongoDB
+        let client;
+        try {
+          client = new MongoClient(mongoUri);
+          await client.connect();
+          const db = client.db('myDatabase');
+          const collection = db.collection('mitiNgambekPoints');
+          await collection.updateOne(
+            { oderId: targetSender },
+            { $set: { oderId: targetSender, ngambekPoints: newPoints, lastUpdated: new Date() } },
+            { upsert: true }
+          );
+        } catch (err) {
+          console.log('[MINPOINT DB ERROR]', err.message);
+        } finally {
+          if (client) await client.close();
+        }
+
+        // Cleanup
+        delete global.mitiTraktirValidation[validationId];
+        delete global.mitiTraktirPending[targetSender];
+
+        const formatRupiah = (num) => 'Rp ' + num.toLocaleString('id-ID');
+        m.reply(`✅ Disetujui!\n${formatRupiah(nominal)} = -${pointsToReduce} point\nPoint: ${currentPoints} → ${newPoints}`);
+
+        // Notifikasi ke user
+        if (newPoints === 0) {
+          await aspir.sendMessage(targetChat, {
+            text: `Waaah ${formatRupiah(nominal)}! 🥺💕 Makasih banyak ya!\n\nAku maafin deh... Kita baikan sekarang! 💕✨\n\n_Point ngambek: ${currentPoints} → ${newPoints}_`
+          });
+        } else {
+          await aspir.sendMessage(targetChat, {
+            text: `${formatRupiah(nominal)}? Hmm... lumayan sih 😤💕\n\nOke, aku kurang marah -${pointsToReduce} point!\n\n_Point ngambek: ${currentPoints} → ${newPoints}_`
+          });
+        }
+      }
+        break
+
+      // ========== VALIDASI TRAKTIR: TOLAK ==========
+      case 'tolakpoint': {
+        // Hanya nomor 6285715838565 yang bisa tolak
+        const traktirAdmin = '6285715838565@s.whatsapp.net';
+        if (m.sender !== traktirAdmin) return;
+
+        // Cari validation ID dari quoted message atau args
+        let validationId = args[0] || null;
+        if (!validationId && m.quoted?.text) {
+          const idMatch = m.quoted.text.match(/ID:\s*(traktir_\d+_\d+)/);
+          if (idMatch) validationId = idMatch[1];
+        }
+
+        if (!validationId || !global.mitiTraktirValidation || !global.mitiTraktirValidation[validationId]) {
+          m.reply('❌ Tidak ada pending traktir. Reply pesan yang ada ID-nya.');
+          return;
+        }
+
+        const validationData = global.mitiTraktirValidation[validationId];
+        const targetSender = validationData.senderId;
+        const targetChat = validationData.senderChat;
+
+        // Cleanup
+        delete global.mitiTraktirValidation[validationId];
+        delete global.mitiTraktirPending[targetSender];
+
+        m.reply('❌ Ditolak! User akan diberitahu.');
+
+        await aspir.sendMessage(targetChat, {
+          text: 'Hmph! Bukti transfernya gak valid! Jangan coba-coba nipu aku ya! 😤💢'
+        });
+      }
+        break
 
       // ==========================
 
@@ -5464,7 +5820,7 @@ Gold: ${cekGold(m.sender)}`)
         }
         // Import MongoDB dan koneksi database
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase'; // Nama database
         const collectionName = 'userPoints'; // Nama koleksi
@@ -7133,7 +7489,7 @@ Ketik .getfunc ${functionName}`
         if (!text) return m.reply(`Contoh: ${command} 62xx 1000`);
 
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -7192,7 +7548,7 @@ Ketik .getfunc ${functionName}`
         if (!text) return m.reply(`Contoh: ${command} 62xx 1000`);
 
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -16512,7 +16868,7 @@ Melanggar? garansi angus! `
         if (!isPc) return onlyPrivate();
 
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -16776,7 +17132,7 @@ Melanggar? garansi angus! `
 
           // Tambahkan data ke MongoDB
           const { MongoClient } = require('mongodb');
-          const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+          const uri = global.mongoUri;
           const client = new MongoClient(uri);
           const dbName = 'myDatabase';
           const collectionName = 'userPoints';
@@ -16854,7 +17210,7 @@ Melanggar? garansi angus! `
 
         // Ambil keuntungan dari database MongoDB
         const { MongoClient } = require("mongodb");
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -16949,7 +17305,7 @@ Melanggar? garansi angus! `
         if (!isCreator) return onlyCreator()
         const { MongoClient } = require('mongodb');
         const fetch = require('node-fetch');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const settingsCollectionName = 'settings'; // Koleksi untuk menyimpan pengaturan seperti profit
@@ -20103,7 +20459,7 @@ Melanggar? garansi angus! `
                   }
 
                   await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  safeUnlink(imagePath);
                   imageGenerated = true;
                 }
               } else if (api.type === 'vreden-deepai') {
@@ -20149,7 +20505,7 @@ Melanggar? garansi angus! `
                   }
 
                   await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  safeUnlink(imagePath);
                   imageGenerated = true;
                 }
               } else if (api.type === 'json') {
@@ -20195,7 +20551,7 @@ Melanggar? garansi angus! `
                   }
 
                   await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  safeUnlink(imagePath);
                   imageGenerated = true;
                 }
               } else if (api.type === 'direct') {
@@ -20242,7 +20598,7 @@ Melanggar? garansi angus! `
                   }
 
                   await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                  if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                  safeUnlink(imagePath);
                   imageGenerated = true;
                 }
               }
@@ -20362,7 +20718,7 @@ Melanggar? garansi angus! `
               caption: naturalCaption
             }, { quoted: m });
 
-            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+            safeUnlink(imagePath);
           } else {
             m.reply('Gagal mengedit gambar. Coba lagi.');
           }
@@ -20885,7 +21241,7 @@ Melanggar? garansi angus! `
         }
 
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'settings';
@@ -20931,7 +21287,7 @@ Melanggar? garansi angus! `
 
         const { MongoClient } = require('mongodb');
         const axios = require('axios');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -21094,7 +21450,7 @@ Melanggar? garansi angus! `
 
           // Ambil nilai profit dari database
           const { MongoClient } = require('mongodb');
-          const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+          const uri = global.mongoUri;
           const client = new MongoClient(uri);
           const dbName = 'myDatabase';
           const collectionName = 'settings';
@@ -21256,7 +21612,7 @@ Melanggar? garansi angus! `
 
           // Ambil nilai profit dari database
           const { MongoClient } = require('mongodb');
-          const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+          const uri = global.mongoUri;
           const client = new MongoClient(uri);
           const dbName = 'myDatabase';
           const collectionName = 'settings';
@@ -21321,7 +21677,7 @@ Melanggar? garansi angus! `
 
         const axios = require('axios');
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -21549,7 +21905,7 @@ Melanggar? garansi angus! `
         const { MongoClient } = require('mongodb');
         const axios = require('axios');
 
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -21666,7 +22022,7 @@ Melanggar? garansi angus! `
         const { MongoClient } = require('mongodb');
         const axios = require('axios');
 
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -21783,7 +22139,7 @@ Melanggar? garansi angus! `
         const { MongoClient } = require('mongodb');
         const axios = require('axios');
 
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -21900,7 +22256,7 @@ Melanggar? garansi angus! `
         const { MongoClient } = require('mongodb');
         const axios = require('axios');
 
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -22017,7 +22373,7 @@ Melanggar? garansi angus! `
         const { MongoClient } = require('mongodb');
         const axios = require('axios');
 
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira';
+        const uri = global.mongoUri;
         const client = new MongoClient(uri);
         const dbName = 'myDatabase';
         const collectionName = 'userPoints';
@@ -23354,7 +23710,7 @@ ${monospace("CEK  KHODAM")}
 
         // Import MongoDB dan koneksi database
         const { MongoClient } = require('mongodb');
-        const uri = 'mongodb+srv://shopalstear:300505Amela@aspira.wxyqt.mongodb.net/?retryWrites=true&w=majority&appName=Aspira'; // Ganti <username> dan <password>
+        const uri = global.mongoUri; // Ganti <username> dan <password>
         const client = new MongoClient(uri);
         const dbName = 'myDatabase'; // Ganti dengan nama database Anda
         const collectionName = 'userCodes'; // Ganti dengan nama koleksi Anda
@@ -23657,10 +24013,10 @@ ${monospace("CEK  KHODAM")}
             const formalKeywords = /\b(formal|serius|profesional|resmi|baku|ilmiah|akademik|akademis|essay|esai|artikel|makalah|skripsi|tesis|laporan|proposal|surat|dokumen|tugas|assignment|presentasi|bisnis|kerja|kantor|meeting|rapat|official)\b/i;
             const formalRequestPattern = /\b(buatin?|tolong|buat(kan)?|bikin(in)?|tulis(kan)?|susun(kan)?|buat)\s*.{0,30}(formal|serius|profesional|resmi|baku|ilmiah|akademik|essay|esai|artikel|makalah|skripsi|laporan|proposal|surat|tugas|presentasi)\b/i;
             const naturalWritingRequest = /\b(natural|alami|ga\s*kelihatan\s*ai|tidak\s*kelihatan\s*ai|gak\s*keliatan\s*ai|biar\s*natural|supaya\s*natural|agar\s*natural|kayak\s*manusia|seperti\s*manusia|human[\s-]?like)\b/i;
-            
+
             const isFormalRequest = formalKeywords.test(messageText) || formalRequestPattern.test(messageText);
             const isNaturalWritingRequest = naturalWritingRequest.test(messageText);
-            
+
             // MITI PERSONA - Tsundere klasik yang SELALU kasih celah manja
             const MITI_PERSONA = `Kamu adalah MITI, AI cewek manja yang pengen banget disayang, tapi gengsi ngaku (tsundere klasik).
 
@@ -24068,51 +24424,180 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
               };
 
               // ========== NATURAL COMMAND DETECTION SYSTEM ==========
-              // ========== FUNGSI GENERATE IMAGE DENGAN 4 API FALLBACK ==========
+              // ========== FUNGSI GENERATE IMAGE DENGAN API FALLBACK ==========
+              // Rotasi API Key Gemini untuk hindari rate limit
+              const geminiImageKeys = [
+                'AIzaSyDQF8Xk5GqRQpAIsMm2EXbSKZgaNmZUmkY',
+                'AIzaSyAZGmT-CgK7O7rXrVEK59Vd1WPBCssflbY'
+              ];
+              if (!global.geminiImageKeyIndex) global.geminiImageKeyIndex = 0;
+              if (!global.geminiRateLimitUntil) global.geminiRateLimitUntil = 0; // Cooldown timestamp
+
+              // Helper: Simpelkan prompt agar tidak terlalu panjang (hindari rate limit)
+              const simplifyPrompt = (prompt) => {
+                // Batasi panjang prompt maksimal 200 karakter
+                let simplified = prompt.trim();
+                if (simplified.length > 200) {
+                  simplified = simplified.substring(0, 200);
+                }
+                // Hapus kata-kata berulang dan tidak perlu
+                simplified = simplified.replace(/\b(\w+)\s+\1\b/gi, '$1');
+                return simplified;
+              };
+
+              // Helper: Delay function
+              const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
               const generateMitiImage = async (prompt) => {
                 let imageBuffer = null;
+                let usedApi = null;
                 
-                // METHOD 1: TEXT2IMG API
-                try {
-                  const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/text2img?prompt=${encodeURIComponent(prompt)}`, { timeout: 120000 });
-                  if (res.data?.status && res.data?.result?.download) {
-                    const imgData = await axios.get(res.data.result.download, { responseType: 'arraybuffer', timeout: 60000 });
-                    imageBuffer = Buffer.from(imgData.data);
+                // Simpelkan prompt untuk menghindari rate limit
+                const simplifiedPrompt = simplifyPrompt(prompt);
+                
+                // Rotasi key setiap request
+                const geminiApiKey = geminiImageKeys[global.geminiImageKeyIndex % geminiImageKeys.length];
+                global.geminiImageKeyIndex++;
+
+                // METHOD 1: GEMINI BANANA (Gemini 2.0 Flash Image Generation) dengan retry
+                // Cek apakah masih dalam cooldown period (skip jika masih rate limited)
+                const now = Date.now();
+                if (now < global.geminiRateLimitUntil) {
+                  // Skip - masih cooldown
+                } else {
+                  
+                  // Coba maksimal 2x dengan key berbeda jika kena rate limit
+                  for (let attempt = 0; attempt < 2; attempt++) {
+                    try {
+                      const currentKey = geminiImageKeys[(global.geminiImageKeyIndex + attempt) % geminiImageKeys.length];
+                      
+                      const geminiRes = await axios.post(
+                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${currentKey}`,
+                        {
+                          contents: [{
+                            parts: [{ text: simplifiedPrompt }]
+                          }],
+                          generationConfig: {
+                            responseModalities: ["TEXT", "IMAGE"]
+                          }
+                        },
+                        { timeout: 120000, headers: { 'Content-Type': 'application/json' } }
+                      );
+                      
+                      if (geminiRes.data?.candidates?.[0]?.content?.parts) {
+                        for (const part of geminiRes.data.candidates[0].content.parts) {
+                          if (part.inlineData?.data) {
+                            imageBuffer = Buffer.from(part.inlineData.data, 'base64');
+                            usedApi = 'GEMINI_BANANA';
+                            break;
+                          }
+                        }
+                      }
+                      if (imageBuffer) break;
+                    } catch (e) {
+                      if (e.response?.status === 429) {
+                        global.geminiRateLimitUntil = Date.now() + 60000;
+                        if (attempt < 1) {
+                          await delay(2000);
+                          global.geminiImageKeyIndex++;
+                        }
+                      }
+                    }
                   }
-                } catch (e) {}
-                
-                // METHOD 2: ANIMAGINE API
+                }
+
+                // METHOD 2: FLUX HuggingFace (FLUX.1-schnell) - Primary Fallback via InferenceClient
+                if (!imageBuffer) {
+                  try {
+                    const hfClient = new InferenceClient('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');
+                    const hfImage = await hfClient.textToImage({
+                      provider: 'nebius',
+                      model: 'black-forest-labs/FLUX.1-schnell',
+                      inputs: simplifiedPrompt,
+                      parameters: { num_inference_steps: 4 }
+                    });
+                    if (hfImage) {
+                      const arrayBuffer = await hfImage.arrayBuffer();
+                      imageBuffer = Buffer.from(arrayBuffer);
+                      usedApi = 'FLUX_HF';
+                    }
+                  } catch (e) {}
+                }
+
+                // METHOD 3: FLUX Siputzx API - Secondary Fallback
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/flux?prompt=${encodeURIComponent(simplifiedPrompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
+                    if (res.data && res.data.byteLength > 1000) {
+                      imageBuffer = Buffer.from(res.data);
+                      usedApi = 'FLUX_SIPUT';
+                    }
+                  } catch (e) {}
+                }
+
+                // METHOD 4: TEXT2IMG API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/text2img?prompt=${encodeURIComponent(prompt)}`, { timeout: 120000 });
+                    if (res.data?.status && res.data?.result?.download) {
+                      const imgData = await axios.get(res.data.result.download, { responseType: 'arraybuffer', timeout: 60000 });
+                      imageBuffer = Buffer.from(imgData.data);
+                      usedApi = 'TEXT2IMG';
+                    }
+                  } catch (e) {}
+                }
+
+                // METHOD 5: MAGICSTUDIO API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(prompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
+                    if (res.data && res.data.byteLength > 1000) {
+                      imageBuffer = Buffer.from(res.data);
+                      usedApi = 'MAGICSTUDIO';
+                    }
+                  } catch (e) {}
+                }
+
+                // METHOD 6: DEEPAI TEXT2IMG API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/deepai/text2img?prompt=${encodeURIComponent(prompt)}&shape=square&model=future-architecture-generator`, { timeout: 120000 });
+                    if (res.data?.status && res.data?.result?.output_url) {
+                      const imgData = await axios.get(res.data.result.output_url, { responseType: 'arraybuffer', timeout: 60000 });
+                      imageBuffer = Buffer.from(imgData.data);
+                      usedApi = 'DEEPAI';
+                    }
+                  } catch (e) {}
+                }
+
+                // METHOD 7: PRODIA API
+                if (!imageBuffer) {
+                  try {
+                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/prodia?prompt=${encodeURIComponent(prompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
+                    if (res.data && res.data.byteLength > 1000) {
+                      imageBuffer = Buffer.from(res.data);
+                      usedApi = 'PRODIA';
+                    }
+                  } catch (e) {}
+                }
+
+                // METHOD 8: ANIMAGINE API (backup terakhir)
                 if (!imageBuffer) {
                   try {
                     const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(prompt)}`, { timeout: 120000 });
                     if (res.data?.status && res.data?.result?.image?.results) {
                       const imgData = await axios.get(res.data.result.image.results, { responseType: 'arraybuffer', timeout: 60000 });
                       imageBuffer = Buffer.from(imgData.data);
+                      usedApi = 'ANIMAGINE';
                     }
                   } catch (e) {}
                 }
-                
-                // METHOD 3: FLUX API
-                if (!imageBuffer) {
-                  try {
-                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/flux?prompt=${encodeURIComponent(prompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
-                    if (res.data) imageBuffer = Buffer.from(res.data);
-                  } catch (e) {}
-                }
-                
-                // METHOD 4: MAGICSTUDIO API
-                if (!imageBuffer) {
-                  try {
-                    const res = await axios.get(`https://api.siputzx.my.id/api/ai/magicstudio?prompt=${encodeURIComponent(prompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
-                    if (res.data) imageBuffer = Buffer.from(res.data);
-                  } catch (e) {}
-                }
-                
+
                 return imageBuffer;
               };
 
               // Sistem untuk memahami perintah user secara natural tanpa trigger khusus
-              
+
               const naturalCommands = {
                 // PAP / Selfie MITI - hanya untuk foto diri MITI
                 pap_miti: {
@@ -24152,16 +24637,333 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                   action: 'websearch'
                 }
               };
-              
+
               // Cek apakah user minta pap/selfie MITI
               const isPapRequest = naturalCommands.pap_miti.patterns.some(p => p.test(userMessage));
-              
+
+              // ========== SISTEM MINTA MAAF UNTUK MENGURANGI NGAMBEK POINTS ==========
+              const maafPatterns = [
+                /\b(maaf|maafin|sorry|sori|maapin|ampun|mohon maaf|minta maaf)\b/i,
+                /\b(jangan marah|jangan ngambek|baikkan|baikan|damai|peace)\b/i,
+                /\b(aku salah|aku menyesal|gak akan lagi|ga akan lagi|janji deh)\b/i
+              ];
+
+              const isMaafRequest = maafPatterns.some(p => p.test(userMessage));
+
+              if (isMaafRequest) {
+                const { MongoClient } = require('mongodb');
+                const mongoUri = global.mongoUri;
+
+                if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
+                if (!global.mitiMaafTracker) global.mitiMaafTracker = {};
+
+                const senderId = m.sender;
+
+                // Get current ngambek points
+                let currentPoints = global.mitiNgambekPoints[senderId];
+                if (currentPoints === undefined) {
+                  let client;
+                  try {
+                    client = new MongoClient(mongoUri);
+                    await client.connect();
+                    const db = client.db('myDatabase');
+                    const collection = db.collection('mitiNgambekPoints');
+                    const userData = await collection.findOne({ oderId: senderId });
+                    currentPoints = userData?.ngambekPoints || 0;
+                    global.mitiNgambekPoints[senderId] = currentPoints;
+                  } catch (err) {
+                    currentPoints = 0;
+                  } finally {
+                    if (client) await client.close();
+                  }
+                }
+
+                // Jika tidak ada point ngambek, respon biasa
+                if (currentPoints <= 0) {
+                  const noNeedMaafResponses = [
+                    'Hah? Maaf kenapa? Aku ga lagi ngambek kok~ 😊',
+                    'Eh? Kamu ngapain minta maaf? Kita baik-baik aja kok 💕',
+                    'Gak usah minta maaf, kamu ga salah apa-apa kok~ 🥰'
+                  ];
+                  m.reply(noNeedMaafResponses[Math.floor(Math.random() * noNeedMaafResponses.length)]);
+                  return;
+                }
+
+                // Inisialisasi maaf tracker
+                if (!global.mitiMaafTracker[senderId]) {
+                  global.mitiMaafTracker[senderId] = { count: 0 };
+                }
+
+                global.mitiMaafTracker[senderId].count++;
+                const maafCount = global.mitiMaafTracker[senderId].count;
+
+                // Setiap 3 kali minta maaf, kurangi 1 point
+                if (maafCount >= 3) {
+                  global.mitiMaafTracker[senderId].count = 0; // Reset counter
+                  currentPoints = Math.max(0, currentPoints - 1);
+                  global.mitiNgambekPoints[senderId] = currentPoints;
+
+                  // Update ke MongoDB
+                  let client;
+                  try {
+                    client = new MongoClient(mongoUri);
+                    await client.connect();
+                    const db = client.db('myDatabase');
+                    const collection = db.collection('mitiNgambekPoints');
+                    await collection.updateOne(
+                      { oderId: senderId },
+                      { $set: { oderId: senderId, ngambekPoints: currentPoints, lastUpdated: new Date() } },
+                      { upsert: true }
+                    );
+                  } catch (err) {
+                    console.log('[MAAF UPDATE ERROR]', err.message);
+                  } finally {
+                    if (client) await client.close();
+                  }
+
+                  if (currentPoints === 0) {
+                    const fullyForgivenResponses = [
+                      'Hmph... ya udah deh, aku maafin. Kita baikan ya~ 💕',
+                      'Oke oke, aku gak marah lagi. Tapi jangan diulangin ya! 🥺💕',
+                      'Fine... kamu udah berusaha minta maaf. Kita baikan! 😤💕'
+                    ];
+                    m.reply(fullyForgivenResponses[Math.floor(Math.random() * fullyForgivenResponses.length)]);
+                  } else {
+                    const partialForgivenResponses = [
+                      `Hmm... aku mulai luluh sih... (Point ngambek: ${currentPoints}) 😤💕`,
+                      `Ya udah deh, sedikit maafin... (Sisa point: ${currentPoints}) 😒💕`,
+                      `Oke, aku kurang marah dikit... (Point: ${currentPoints}) 😤`
+                    ];
+                    m.reply(partialForgivenResponses[Math.floor(Math.random() * partialForgivenResponses.length)]);
+                  }
+                } else {
+                  const needMoreMaafResponses = [
+                    `Hmph! ${3 - maafCount} kali lagi baru aku pertimbangkan! (Point: ${currentPoints}) 😤`,
+                    `Belum cukup! Minta maaf ${3 - maafCount} kali lagi! (Point: ${currentPoints}) 💢`,
+                    `Kamu pikir segitu aja cukup? ${3 - maafCount} lagi! (Point: ${currentPoints}) 😤`
+                  ];
+                  m.reply(needMoreMaafResponses[Math.floor(Math.random() * needMoreMaafResponses.length)]);
+                }
+                return;
+              }
+
+              // ========== SISTEM TRAKTIR UNTUK MENGURANGI NGAMBEK POINTS ==========
+              const traktirPatterns = [
+                /\b(traktir|traktiir|tratir|teraktir)\s*(makan|jajan|minum|kopi|boba|es krim|ice cream|makanan|minuman)?\b/i,
+                /\b(beliin|belikan|beli)\s*(makan|jajan|minum|kopi|boba|es krim|makanan|minuman)\b/i,
+                /\b(mau|pengen|pingin)\s*(traktir|beliin)\s*(kamu|miti|lu|lo)?\b/i,
+                /\b(jajan|makan)\s*(bareng|yuk|dong)\b/i
+              ];
+
+              const isTraktirRequest = traktirPatterns.some(p => p.test(userMessage));
+
+              // Inisialisasi traktir tracker
+              if (!global.mitiTraktirPending) global.mitiTraktirPending = {};
+
+              // Cek apakah user mengirim bukti pembayaran (reply dengan gambar)
+              const isReplyWithImage = m.quoted && (m.quoted.mtype === 'imageMessage' || m.mtype === 'imageMessage');
+              const hasPendingTraktir = global.mitiTraktirPending[m.sender];
+
+              if (isTraktirRequest) {
+                const { MongoClient } = require('mongodb');
+                const mongoUri = global.mongoUri;
+
+                if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
+                const senderId = m.sender;
+
+                // Get current ngambek points
+                let currentPoints = global.mitiNgambekPoints[senderId];
+                if (currentPoints === undefined) {
+                  let client;
+                  try {
+                    client = new MongoClient(mongoUri);
+                    await client.connect();
+                    const db = client.db('myDatabase');
+                    const collection = db.collection('mitiNgambekPoints');
+                    const userData = await collection.findOne({ oderId: senderId });
+                    currentPoints = userData?.ngambekPoints || 0;
+                    global.mitiNgambekPoints[senderId] = currentPoints;
+                  } catch (err) {
+                    currentPoints = 0;
+                  } finally {
+                    if (client) await client.close();
+                  }
+                }
+
+                // Jika tidak ada point ngambek
+                if (currentPoints <= 0) {
+                  const noNeedTraktirResponses = [
+                    'Eh? Mau traktir aku? Gak usah, kita baik-baik aja kok~ 😊💕',
+                    'Aww mau traktir? Makasih tapi aku gak lagi ngambek kok~ 🥰',
+                    'Traktir? Hmm boleh sih kapan-kapan hehe~ Tapi kita udah baikan kok! 💕'
+                  ];
+                  m.reply(noNeedTraktirResponses[Math.floor(Math.random() * noNeedTraktirResponses.length)]);
+                  return;
+                }
+
+                // Set pending traktir
+                global.mitiTraktirPending[senderId] = {
+                  timestamp: Date.now(),
+                  points: currentPoints
+                };
+
+                // Hitung berapa point yang akan dikurangi berdasarkan nominal
+                // Rp 5.000 = -1 point, Rp 10.000 = -2 point, dst
+                const traktirInfo = `
+*💝 Traktir Miti 💝*
+
+Hmph! Mau nyogok aku biar gak marah? 😤
+Ya udah deh, kirim ke QRIS ini...
+
+*Nominal & Pengurangan Point:*
+• Rp 5.000 = -1 point
+• Rp 10.000 = -2 point
+• Rp 15.000 = -3 point
+• Rp 20.000 = -4 point
+• Rp 25.000+ = -5 point
+
+Point ngambek kamu sekarang: *${currentPoints}*
+
+📸 *Setelah transfer, kirim bukti dengan command:*
+_.bukti_ (gambar + caption .bukti)`;
+
+                // Kirim QRIS
+                if (global.qris && global.qris !== '') {
+                  try {
+                    await aspir.sendMessage(m.chat, {
+                      image: { url: global.qris },
+                      caption: traktirInfo
+                    }, { quoted: m });
+                  } catch (err) {
+                    m.reply(traktirInfo + '\n\n_⚠️ Gambar QRIS gagal dimuat, hubungi owner untuk QRIS_');
+                  }
+                } else {
+                  m.reply(traktirInfo + '\n\n_⚠️ QRIS belum diatur, hubungi owner_');
+                }
+                return;
+              }
+
+              // ========== HANDLER UNTUK OWNER APPROVE/REJECT TRAKTIR ==========
+              const ownerNumber = '6285715838565@s.whatsapp.net';
+              if (m.sender === ownerNumber && global.mitiTraktirValidation) {
+                const { MongoClient } = require('mongodb');
+                const mongoUri = global.mongoUri;
+
+                // Cek apakah ini reply untuk validasi traktir (format: angka 0-5)
+                const replyMatch = userMessage.match(/^([0-5])$/);
+                const idMatch = m.quoted?.text?.match(/ID:\s*(traktir_\d+_\d+)/);
+
+                // Cek button response - format: acc5_traktir_xxx atau reject_traktir_xxx
+                const buttonMatch = userMessage.match(/(acc5|acc10|acc15|acc20|acc25|reject)_(traktir_\d+_\d+)/i);
+
+                let validationId = null;
+                let action = null;
+                let nominal = 0;
+
+                if (buttonMatch) {
+                  // Handle button response
+                  const btnType = buttonMatch[1].toLowerCase();
+                  validationId = buttonMatch[2];
+
+                  if (btnType === 'reject') {
+                    action = 'reject';
+                  } else {
+                    action = 'acc';
+                    const nominalMap = { 'acc5': 5000, 'acc10': 10000, 'acc15': 15000, 'acc20': 20000, 'acc25': 25000 };
+                    nominal = nominalMap[btnType] || 0;
+                  }
+                } else if (replyMatch && idMatch) {
+                  // Handle text reply
+                  const choice = parseInt(replyMatch[1]);
+                  validationId = idMatch[1];
+
+                  if (choice === 0) {
+                    action = 'reject';
+                  } else {
+                    action = 'acc';
+                    const nominalMap = { 1: 5000, 2: 10000, 3: 15000, 4: 20000, 5: 25000 };
+                    nominal = nominalMap[choice] || 0;
+                  }
+                }
+
+                if (validationId && global.mitiTraktirValidation[validationId]) {
+                  const validationData = global.mitiTraktirValidation[validationId];
+                  const targetSender = validationData.senderId;
+                  const targetChat = validationData.senderChat;
+                  const currentPoints = validationData.points;
+
+                  if (action === 'reject') {
+                    // Owner menolak
+                    delete global.mitiTraktirValidation[validationId];
+                    delete global.mitiTraktirPending[targetSender];
+
+                    m.reply('❌ Ditolak! User akan diberitahu.');
+
+                    await aspir.sendMessage(targetChat, {
+                      text: 'Hmph! Bukti transfernya gak valid! Jangan coba-coba nipu aku ya! 😤💢'
+                    });
+                    return;
+                  } else if (action === 'acc' && nominal > 0) {
+                    // Owner menyetujui
+                    let pointsToReduce = 0;
+                    if (nominal >= 25000) pointsToReduce = 5;
+                    else if (nominal >= 20000) pointsToReduce = 4;
+                    else if (nominal >= 15000) pointsToReduce = 3;
+                    else if (nominal >= 10000) pointsToReduce = 2;
+                    else if (nominal >= 5000) pointsToReduce = 1;
+
+                    const newPoints = Math.max(0, currentPoints - pointsToReduce);
+
+                    // Update cache
+                    if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
+                    global.mitiNgambekPoints[targetSender] = newPoints;
+
+                    // Update MongoDB
+                    let client;
+                    try {
+                      client = new MongoClient(mongoUri);
+                      await client.connect();
+                      const db = client.db('myDatabase');
+                      const collection = db.collection('mitiNgambekPoints');
+                      await collection.updateOne(
+                        { oderId: targetSender },
+                        { $set: { oderId: targetSender, ngambekPoints: newPoints, lastUpdated: new Date() } },
+                        { upsert: true }
+                      );
+                    } catch (err) {
+                      console.log('[TRAKTIR APPROVE ERROR]', err.message);
+                    } finally {
+                      if (client) await client.close();
+                    }
+
+                    // Cleanup
+                    delete global.mitiTraktirValidation[validationId];
+                    delete global.mitiTraktirPending[targetSender];
+
+                    const formatRupiah = (num) => 'Rp ' + num.toLocaleString('id-ID');
+                    m.reply(`✅ Disetujui! ${formatRupiah(nominal)} = -${pointsToReduce} point\nPoint user: ${currentPoints} → ${newPoints}`);
+
+                    // Kirim notifikasi ke user
+                    if (newPoints === 0) {
+                      await aspir.sendMessage(targetChat, {
+                        text: `Waaah ${formatRupiah(nominal)}! 🥺💕 Makasih banyak ya!\n\nAku maafin deh... Kita baikan sekarang! 💕✨\n\n_Point ngambek: ${currentPoints} → ${newPoints}_`
+                      });
+                    } else {
+                      await aspir.sendMessage(targetChat, {
+                        text: `${formatRupiah(nominal)}? Hmm... lumayan sih 😤💕\n\nOke, aku kurang marah -${pointsToReduce} point!\n\n_Point ngambek: ${currentPoints} → ${newPoints}_`
+                      });
+                    }
+                    return;
+                  }
+                }
+              }
+
               // Cek apakah user minta MITI buatkan gambar custom (langsung)
               const isDirectImageRequest = naturalCommands.generate_image_direct.patterns.some(p => p.test(userMessage));
-              
+
               // Cek apakah user BERTANYA kemampuan buat gambar
               const isAskImageCapability = naturalCommands.ask_image_capability.patterns.some(p => p.test(userMessage));
-              
+
               // Extract deskripsi gambar dari pesan
               const extractImageDesc = (msg) => {
                 return msg
@@ -24170,11 +24972,11 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                   .replace(/\?/g, '')
                   .trim();
               };
-              
+
               // Handler untuk PERTANYAAN kemampuan gambar (bisa buat gambar X ga?)
               if (isAskImageCapability && !isPapRequest && !isDirectImageRequest) {
                 const imageDesc = extractImageDesc(userMessage);
-                
+
                 if (imageDesc && imageDesc.length >= 2) {
                   // Simpan context untuk follow-up
                   if (!global.mitiImageContext) global.mitiImageContext = {};
@@ -24182,7 +24984,7 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                     desc: imageDesc,
                     timestamp: Date.now()
                   };
-                  
+
                   const askResponses = [
                     `Gambar ${imageDesc}? Bisa dong~ Mau aku buatin sekarang? 😊`,
                     `Oh ${imageDesc}? Bisa banget! Mau dibuatin ga? ✨`,
@@ -24197,7 +24999,7 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                   return;
                 }
               }
-              
+
               // Handler untuk konfirmasi "iya/mau/boleh" setelah ditanya
               const confirmPatterns = /^(iya|yaa?|yoi|yup|ok(e|ay)?|boleh|mau|gas|sikat|jadi|buat(in|kan)?|bikin(in|kan)?|ya dong|ayo|yuk|gass?|sip|mantap)$/i;
               if (confirmPatterns.test(userMessage.trim())) {
@@ -24205,7 +25007,7 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                 if (global.mitiImageContext?.[m.sender]) {
                   const ctx = global.mitiImageContext[m.sender];
                   const contextAge = Date.now() - ctx.timestamp;
-                  
+
                   // Context valid jika < 5 menit
                   if (contextAge < 300000 && ctx.desc) {
                     try {
@@ -24215,13 +25017,13 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                         `Oke oke, sabar ya lagi proses~ 💕`
                       ];
                       m.reply(mitiInitialResponses[Math.floor(Math.random() * mitiInitialResponses.length)]);
-                      
+
                       const enhancedPrompt = `${ctx.desc}, high quality, detailed, beautiful, masterpiece`;
                       const imageBuffer = await generateMitiImage(enhancedPrompt);
-                      
+
                       // Clear context
                       delete global.mitiImageContext[m.sender];
-                      
+
                       if (imageBuffer) {
                         const mitiCaptions = [
                           `Nih gambarnya~ Gimana, bagus kan? 😊✨`,
@@ -24245,17 +25047,17 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                   }
                 }
               }
-              
+
               // Handler untuk request gambar LANGSUNG (buatin gambar kucing)
               if (isDirectImageRequest && !isPapRequest) {
                 try {
                   const imageDesc = extractImageDesc(userMessage);
-                  
+
                   if (!imageDesc || imageDesc.length < 3) {
                     m.reply('Hmm... gambar apa yang mau kamu buat? Kasih tau dong deskripsinya~ 🤔');
                     return;
                   }
-                  
+
                   const mitiInitialResponses = [
                     `Okeee, aku buatin gambar "${imageDesc}" ya~ Tunggu bentar... 🎨`,
                     `Gambar ${imageDesc}? Sip, lagi aku buat nih~ ✨`,
@@ -24264,10 +25066,10 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                     `${imageDesc}? Boleh! Tunggu sebentar ya~ 🎨`
                   ];
                   m.reply(mitiInitialResponses[Math.floor(Math.random() * mitiInitialResponses.length)]);
-                  
+
                   const enhancedPrompt = `${imageDesc}, high quality, detailed, beautiful, masterpiece`;
                   const imageBuffer = await generateMitiImage(enhancedPrompt);
-                  
+
                   if (imageBuffer) {
                     const mitiCaptions = [
                       `Nih gambarnya~ Gimana, bagus kan? 😊✨`,
@@ -24289,105 +25091,599 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                   return;
                 }
               }
-              
+
               if (isPapRequest) {
                 try {
-                  // Variasi pose, background, dan ekspresi sesuai personality tsundere
-                  const poseVariations = [
+                  // ========== PAP LIMIT & MOOD SYSTEM WITH MONGODB NGAMBEK POINTS ==========
+                  const { MongoClient } = require('mongodb');
+                  const mongoUri = global.mongoUri;
+
+                  // Inisialisasi global storage untuk pap tracking
+                  if (!global.papTracker) global.papTracker = {};
+                  if (!global.mitiNgambek) global.mitiNgambek = {};
+                  if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {}; // Cache untuk ngambek points
+                  if (!global.mitiMaafTracker) global.mitiMaafTracker = {}; // Tracker untuk usaha minta maaf
+
+                  const senderId = m.sender;
+                  const now = Date.now();
+                  const THIRTY_MINUTES = 30 * 60 * 1000;
+                  const ONE_DAY = 24 * 60 * 60 * 1000;
+                  const DAILY_LIMIT = 13;
+                  const ESCALATION_THRESHOLD = 5; // Mulai escalation saat limit tersisa 5
+                  const SPAM_LIMIT = 5; // 5 kali dalam 30 menit = tolak + tambah point
+
+                  // ========== BYPASS LIMIT UNTUK NOMOR KHUSUS ==========
+                  const noLimitNumber = '6285778216386@s.whatsapp.net';
+                  const isNoLimitUser = senderId === noLimitNumber;
+
+                  // Fungsi untuk get/set ngambek points dari MongoDB
+                  const getNgambekPoints = async (userId) => {
+                    // Cek cache dulu
+                    if (global.mitiNgambekPoints[userId] !== undefined) {
+                      return global.mitiNgambekPoints[userId];
+                    }
+
+                    let client;
+                    try {
+                      client = new MongoClient(mongoUri);
+                      await client.connect();
+                      const db = client.db('myDatabase');
+                      const collection = db.collection('mitiNgambekPoints');
+                      const userData = await collection.findOne({ oderId: userId });
+                      const points = userData?.ngambekPoints || 0;
+                      global.mitiNgambekPoints[userId] = points; // Cache
+                      return points;
+                    } catch (err) {
+                      console.log('[NGAMBEK POINTS GET ERROR]', err.message);
+                      return global.mitiNgambekPoints[userId] || 0;
+                    } finally {
+                      if (client) await client.close();
+                    }
+                  };
+
+                  const updateNgambekPoints = async (oderId, points) => {
+                    // Update cache
+                    global.mitiNgambekPoints[oderId] = Math.max(0, points); // Tidak boleh minus
+
+                    let client;
+                    try {
+                      client = new MongoClient(mongoUri);
+                      await client.connect();
+                      const db = client.db('myDatabase');
+                      const collection = db.collection('mitiNgambekPoints');
+                      await collection.updateOne(
+                        { oderId: oderId },
+                        {
+                          $set: {
+                            oderId: oderId,
+                            ngambekPoints: Math.max(0, points),
+                            lastUpdated: new Date()
+                          }
+                        },
+                        { upsert: true }
+                      );
+                    } catch (err) {
+                      console.log('[NGAMBEK POINTS UPDATE ERROR]', err.message);
+                    } finally {
+                      if (client) await client.close();
+                    }
+                  };
+
+                  // Get current ngambek points
+                  let ngambekPoints = await getNgambekPoints(senderId);
+
+                  // Inisialisasi tracker untuk user ini
+                  if (!global.papTracker[senderId]) {
+                    global.papTracker[senderId] = {
+                      recentRequests: [], // timestamp request dalam 30 menit terakhir
+                      dailyCount: 0,
+                      dailyReset: now + ONE_DAY
+                    };
+                  }
+
+                  const tracker = global.papTracker[senderId];
+
+                  // Reset daily count jika sudah lewat 24 jam
+                  if (now > tracker.dailyReset) {
+                    tracker.dailyCount = 0;
+                    tracker.dailyReset = now + ONE_DAY;
+                    delete global.mitiNgambek[senderId];
+                  }
+
+                  // Filter recent requests yang masih dalam 30 menit terakhir
+                  tracker.recentRequests = tracker.recentRequests.filter(ts => (now - ts) < THIRTY_MINUTES);
+
+                  // Hitung berapa kali request dalam 30 menit terakhir
+                  const recentCount = tracker.recentRequests.length;
+
+                  // Hitung sisa limit harian
+                  const remainingLimit = DAILY_LIMIT - tracker.dailyCount;
+
+                  // Inisialisasi ngambek tracker untuk escalation
+                  if (!global.mitiNgambekTracker) global.mitiNgambekTracker = {};
+                  if (!global.mitiNgambekTracker[senderId]) {
+                    global.mitiNgambekTracker[senderId] = {
+                      recentRequests: [],
+                      lastReset: now
+                    };
+                  }
+
+                  const ngambekTracker = global.mitiNgambekTracker[senderId];
+                  ngambekTracker.recentRequests = ngambekTracker.recentRequests.filter(ts => (now - ts) < THIRTY_MINUTES);
+
+                  // ========== ESCALATION SYSTEM ==========
+                  // Escalation dimulai saat:
+                  // 1. Limit tersisa <= 5 (remainingLimit <= 5)
+                  // 2. Atau spam dalam 30 menit (recentCount >= 5)
+                  // 3. Atau saat ngambek (limit habis)
+
+                  const isInEscalationZone = remainingLimit <= ESCALATION_THRESHOLD || global.mitiNgambek[senderId];
+                  const isDailyLimitReached = tracker.dailyCount >= DAILY_LIMIT;
+
+                  // Inisialisasi spam tracker untuk tracking setelah limit spam tercapai
+                  if (!global.mitiSpamAfterLimit) global.mitiSpamAfterLimit = {};
+                  if (!global.mitiSpamAfterLimit[senderId]) {
+                    global.mitiSpamAfterLimit[senderId] = { count: 0, lastReset: now };
+                  }
+
+                  // Reset spam after limit jika sudah > 30 menit
+                  if ((now - global.mitiSpamAfterLimit[senderId].lastReset) > THIRTY_MINUTES) {
+                    global.mitiSpamAfterLimit[senderId] = { count: 0, lastReset: now };
+                  }
+
+                  // Hitung escalation level berdasarkan kondisi
+                  let escalationCount = 0;
+                  let ngambekRequestCount = 0; // Tracking request saat limit habis
+
+                  if (global.mitiNgambek[senderId]) {
+                    // Saat ngambek (limit harian habis), gunakan ngambekTracker
+                    ngambekRequestCount = ngambekTracker.recentRequests.length;
+                    escalationCount = ngambekRequestCount;
+                    ngambekTracker.recentRequests.push(now);
+                  } else if (isInEscalationZone) {
+                    // Saat masih ada limit tapi sudah di zona escalation
+                    escalationCount = recentCount;
+                  }
+
+                  // Tambahkan ngambek points ke escalation level
+                  const totalEscalationLevel = escalationCount + ngambekPoints;
+
+                  // ========== HANDLE LIMIT HARIAN HABIS ==========
+                  // Bypass limit untuk nomor khusus
+                  if (isDailyLimitReached && !isNoLimitUser) {
+                    if (!global.mitiNgambek[senderId]) {
+                      // Pertama kali limit habis
+                      global.mitiNgambek[senderId] = true;
+                      ngambekPoints++;
+                      await updateNgambekPoints(senderId, ngambekPoints);
+
+                      const limitResponses = [
+                        `CUKUP! Limit habis! Aku ngambek! (Point: ${ngambekPoints}) 😤💢`,
+                        `Gak mau lagi! Ini ke-13 kalinya! (Point: ${ngambekPoints}) 😤😤`,
+                        `Limit habis. Aku ngambek! (Point: ${ngambekPoints}) 💢`,
+                        `13 kali udah cukup! (Point ngambek: ${ngambekPoints}) 😤💢`
+                      ];
+                      m.reply(limitResponses[Math.floor(Math.random() * limitResponses.length)]);
+                      return;
+                    } else {
+                      // Sudah ngambek, user masih minta pap
+                      // Hitung point berdasarkan request ke-n setelah limit
+                      // Request 1-5: +1 per request
+                      // Request 6: +2 (kelipatan 6 pertama)
+                      // Request 7-11: +2 per request
+                      // Request 12: +3 (kelipatan 6 kedua)
+                      // dst... setiap kelipatan 6, base point naik 1
+
+                      const requestAfterLimit = ngambekRequestCount; // Sudah +1 di atas
+
+                      // Hitung base point berdasarkan tier (kelipatan 6)
+                      // Tier 0 (request 1-5): base = 1
+                      // Tier 1 (request 6-11): base = 2
+                      // Tier 2 (request 12-17): base = 3
+                      // dst...
+                      const tier = Math.floor(requestAfterLimit / 6);
+                      const basePoints = tier + 1;
+
+                      // Cek apakah ini kelipatan 6 (bonus +1)
+                      const isMultipleOf6 = requestAfterLimit > 0 && requestAfterLimit % 6 === 0;
+                      const pointsToAdd = isMultipleOf6 ? basePoints + 1 : basePoints;
+
+                      ngambekPoints += pointsToAdd;
+                      await updateNgambekPoints(senderId, ngambekPoints);
+
+                      const ngambekResponses = isMultipleOf6 ? [
+                        `KAMU TUH YA!! ${requestAfterLimit}x minta setelah limit! +${pointsToAdd} Point! (Total: ${ngambekPoints}) 😤💢💢💢💢`,
+                        `UDAH ${requestAfterLimit} KALI! Aku SANGAT MARAH! +${pointsToAdd} Point! (${ngambekPoints}) 💢💢💢💢💢`,
+                        `GAK KAPOK-KAPOK! +${pointsToAdd} POINT NGAMBEK! (Total: ${ngambekPoints}) 😤😤😤💢💢💢`
+                      ] : [
+                        `GAK MAU! Limit habis! +${pointsToAdd} Point (Total: ${ngambekPoints}) 😤💢💢💢`,
+                        `CUKUP! Besok aja! +${pointsToAdd} Point (${ngambekPoints}) 💢💢💢`,
+                        `Aku masih ngambek! +${pointsToAdd} Point (${ngambekPoints}) 😤😤😤💢💢`,
+                        `PERGI! +${pointsToAdd} Point ngambek! (${ngambekPoints}) 💢💢💢💢`
+                      ];
+                      m.reply(ngambekResponses[Math.floor(Math.random() * ngambekResponses.length)]);
+                      return;
+                    }
+                  }
+
+                  // ========== MODE NORMAL: MOOD ESCALATION DALAM 30 MENIT ==========
+                  // Request ke-1: happy/playful (recentCount = 0)
+                  // Request ke-2: tsundere/shy (recentCount = 1)
+                  // Request ke-3: embarrassed/reluctant (recentCount = 2)
+                  // Request ke-4: annoyed/tired (recentCount = 3)
+                  // Request ke-5+: TOLAK (recentCount >= 4)
+
+                  if (!isDailyLimitReached || isNoLimitUser) {
+                    // Tambah request ke tracker dulu (kecuali nomor khusus, tidak perlu tracking)
+                    if (!isNoLimitUser) {
+                      tracker.recentRequests.push(now);
+                      tracker.dailyCount++;
+                    }
+
+                    // Sekarang recentCount sudah termasuk request ini
+                    const currentRequestNum = tracker.recentRequests.length;
+
+                    // Request ke-5+ dalam 30 menit = TOLAK (kecuali nomor khusus)
+                    if (currentRequestNum >= 5 && !isNoLimitUser) {
+                      // Inisialisasi spam tracker
+                      if (!global.mitiSpamAfterLimit) global.mitiSpamAfterLimit = {};
+                      if (!global.mitiSpamAfterLimit[senderId]) {
+                        global.mitiSpamAfterLimit[senderId] = { count: 0, lastReset: now };
+                      }
+
+                      // Reset jika > 30 menit
+                      if ((now - global.mitiSpamAfterLimit[senderId].lastReset) > THIRTY_MINUTES) {
+                        global.mitiSpamAfterLimit[senderId] = { count: 0, lastReset: now };
+                      }
+
+                      global.mitiSpamAfterLimit[senderId].count++;
+                      const spamAfterCount = global.mitiSpamAfterLimit[senderId].count;
+
+                      // Setelah 3x ditolak, setiap request = +1 point
+                      if (spamAfterCount >= 3) {
+                        ngambekPoints++;
+                        await updateNgambekPoints(senderId, ngambekPoints);
+
+                        const spamPointResponses = [
+                          `SPAM TERUS! Udah ${currentRequestNum}x dalam 30 menit! +1 Point! (Total: ${ngambekPoints}) 😤💢💢`,
+                          `${currentRequestNum}x minta pap! Aku makin kesel! +1 Point! (${ngambekPoints}) 💢💢💢`,
+                          `Kamu ga kapok ya?! +1 Point ngambek! (${ngambekPoints}) 😤😤💢💢`
+                        ];
+                        m.reply(spamPointResponses[Math.floor(Math.random() * spamPointResponses.length)]);
+                      } else {
+                        const spamResponses = [
+                          `${currentRequestNum}x dalam 30 menit! Tunggu dulu! (${3 - spamAfterCount}x lagi = +1 point) 😤💢`,
+                          `Spam banget! Sabar! (${3 - spamAfterCount}x lagi = +1 point) 😤`,
+                          `Capek! Tunggu 30 menit! (${3 - spamAfterCount}x lagi kena point) 💢`
+                        ];
+                        m.reply(spamResponses[Math.floor(Math.random() * spamResponses.length)]);
+                      }
+                      return;
+                    }
+
+                    // Request ke-1 sampai ke-4: Lanjut dengan mood escalation
+                    // Mood level berdasarkan request number (0-indexed dari recentCount sebelum push)
+                    // recentCount sekarang sudah +1, jadi kurangi 1
+                  }
+
+                  // ========== MOOD ESCALATION SYSTEM ==========
+                  // Mood makin "annoyed" berdasarkan recent request count
+                  // 1 request = normal mood, 2-4 = progressively annoyed
+                  // Setiap mood punya default pose, background, outfit yang SESUAI dengan mood
+                  const moodVariations = [
+                    // Level 0: Normal/Happy moods (1st request) - Ceria, senang difoto
                     { 
-                      pose: 'making a cute double finger-heart gesture near her cheeks, winking playfully, cheerful expression',
-                      background: 'aesthetic pastel pink and purple gradient background with soft bokeh lights and floating hearts',
-                      caption: 'Nih pap buat kamu... jangan ge-er ya! 😤💕',
-                      initialMsg: 'Ih kamu minta pap... ya udah bentar, lagi dandan dulu~ 💕',
-                      mood: 'playful'
+                      mood: 'playful', 
+                      expression: 'bright happy smile winking one eye playfully', 
+                      level: 0,
+                      defaultPose: 'standing with peace sign near face, one leg slightly raised, energetic playful stance',
+                      defaultBackground: 'colorful amusement park with ferris wheel, sunny bright day, fun atmosphere',
+                      defaultOutfit: 'cute pink mini dress with white sneakers, casual trendy style'
                     },
                     { 
-                      pose: 'arms crossed under chest, looking away with a slight pout, tsundere expression, one eye peeking at viewer, blushing',
-                      background: 'cozy bedroom with warm sunset light through window, soft aesthetic vibes, purple and orange tones',
-                      caption: 'Hmph, cuma karena kamu minta... bukan berarti aku suka! 😤',
-                      initialMsg: 'Hah? Mau liat aku? ...ya udah tunggu bentar 😤',
-                      mood: 'tsundere'
+                      mood: 'warm', 
+                      expression: 'gentle warm smile soft loving eyes', 
+                      level: 0,
+                      defaultPose: 'sitting by window holding warm drink, relaxed comfortable pose, legs crossed',
+                      defaultBackground: 'cozy aesthetic cafe interior, warm golden hour sunlight through window, coffee shop vibes',
+                      defaultOutfit: 'cream colored oversized knit sweater with blue jeans, cozy casual'
                     },
                     { 
-                      pose: 'hands clasped together near face, big sparkling eyes, blushing hard, shy hopeful expression, looking up at viewer',
-                      background: 'dreamy cherry blossom garden with petals falling, soft pink lighting, romantic atmosphere',
-                      caption: 'K-kamu... beneran mau liat aku? 🥺👉👈',
-                      initialMsg: 'E-eh? Kamu mau pap aku...? 👉👈',
-                      mood: 'shy'
+                      mood: 'flirty', 
+                      expression: 'seductive wink biting lower lip slightly, confident flirty gaze', 
+                      level: 0,
+                      defaultPose: 'leaning against wall one hand on hip, confident sexy pose, head tilted',
+                      defaultBackground: 'luxury rooftop bar at night, city lights bokeh, romantic atmosphere',
+                      defaultOutfit: 'elegant tight black mini dress with heels, glamorous night out look'
                     },
                     { 
-                      pose: 'peace sign near eye, winking, sticking tongue out slightly, energetic cheerful pose, bright smile',
-                      background: 'vibrant neon city at night with purple and cyan lights, cyberpunk aesthetic, glowing signs',
-                      caption: 'Yeay! Ini buat kamu~ ✌️😜',
-                      initialMsg: 'Okeee tunggu ya, mau foto dulu~! ✨',
-                      mood: 'energetic'
+                      mood: 'energetic', 
+                      expression: 'super excited wide smile showing teeth, sparkling happy eyes', 
+                      level: 0,
+                      defaultPose: 'jumping in the air with arms raised, dynamic action pose, full of energy',
+                      defaultBackground: 'beautiful cherry blossom park in spring, pink petals falling, sunny day',
+                      defaultOutfit: 'sporty crop top with high waist leggings and sneakers, athletic style'
+                    },
+                    // Level 1: Slightly annoyed (2nd request) - Mulai kesal tapi masih mau
+                    { 
+                      mood: 'tsundere', 
+                      expression: 'pouting lips with blush on cheeks, looking away annoyed but cute', 
+                      level: 1,
+                      defaultPose: 'standing with arms crossed, looking sideways avoiding eye contact, tsundere stance',
+                      defaultBackground: 'messy bedroom with unmade bed, casual home interior, natural daylight',
+                      defaultOutfit: 'oversized purple hoodie barely covering shorts, messy hair, lazy home look'
                     },
                     { 
-                      pose: 'hugging herself shyly, looking down with deep blush, steam coming from head, extremely embarrassed but happy',
-                      background: 'soft lavender room with fairy lights and plushies, cozy kawaii aesthetic, warm gentle lighting',
-                      caption: 'I-ini memalukan tau... tapi ya sudahlah 👉👈💕',
-                      initialMsg: 'Pap...!? Ugh... fine, tunggu sebentar... 👉👈',
-                      mood: 'embarrassed'
+                      mood: 'shy', 
+                      expression: 'shy blushing face, eyes looking down, embarrassed but cute smile', 
+                      level: 1,
+                      defaultPose: 'sitting on chair hugging knees, making herself small, shy defensive pose',
+                      defaultBackground: 'quiet library corner with bookshelves, soft natural light, peaceful',
+                      defaultOutfit: 'modest white blouse with long pleated skirt, innocent school girl style'
+                    },
+                    // Level 2: More annoyed (3rd request) - Kesal tapi masih difoto
+                    { 
+                      mood: 'embarrassed', 
+                      expression: 'extremely red blushing face, flustered panicked expression', 
+                      level: 2,
+                      defaultPose: 'covering face with both hands peeking through fingers, embarrassed stance',
+                      defaultBackground: 'simple bedroom with soft lighting, private intimate setting',
+                      defaultOutfit: 'cute pajama set with shorts, just woke up messy look'
                     },
                     { 
-                      pose: 'leaning forward slightly, hands behind back, soft warm smile, gentle loving eyes, head tilted cutely',
-                      background: 'beautiful sunset beach with golden hour lighting, waves sparkling, romantic peaceful scenery',
-                      caption: 'Hehe, gimana? Cantik kan~ 🥰',
-                      initialMsg: 'Mau liat aku? Okee bentar yaa~ 🥰',
-                      mood: 'warm'
+                      mood: 'reluctant', 
+                      expression: 'unamused bored face, slight eye roll, forced half smile', 
+                      level: 2,
+                      defaultPose: 'sitting at desk chin resting on hand, slouching bored posture',
+                      defaultBackground: 'messy study desk with books and laptop, late night dim lighting',
+                      defaultOutfit: 'oversized band t-shirt with messy bun, tired student look'
+                    },
+                    // Level 3: Very annoyed (4th request) - Sangat kesal
+                    { 
+                      mood: 'annoyed', 
+                      expression: 'angry pouting with puffed cheeks, furrowed eyebrows, visibly irritated', 
+                      level: 3,
+                      defaultPose: 'standing with arms tightly crossed, foot tapping, angry defensive stance',
+                      defaultBackground: 'plain white wall, minimal boring background, harsh lighting',
+                      defaultOutfit: 'wrinkled old t-shirt with sweatpants, messy unbrushed hair, dont care look'
                     },
                     { 
-                      pose: 'sitting casually on chair, chin resting on hand, half-lidded eyes, slight smirk, relaxed confident pose, legs crossed',
-                      background: 'modern minimalist room with large window, city skyline view at dusk, purple ambient lighting',
-                      caption: 'Lagi santai nih... kangen ya sama aku? 😏💕',
-                      initialMsg: 'Oh mau pap? Hmm... boleh deh 😏',
-                      mood: 'relaxed'
-                    },
-                    {
-                      pose: 'blowing a kiss toward viewer with one hand, one eye closed in a wink, heart shapes floating around, flirty expression',
-                      background: 'aesthetic cafe with soft warm lighting, plants and flowers, cozy date atmosphere',
-                      caption: 'Muah~ cuma buat kamu lho! 😘💗',
-                      initialMsg: 'Pap? Hehe okee, special buat kamu~ 💗',
-                      mood: 'flirty'
-                    },
-                    {
-                      pose: 'stretching arms up cutely, just woke up expression, messy hair, oversized sweater slipping off shoulder, sleepy but cute smile',
-                      background: 'cozy morning bedroom with soft sunlight through curtains, white sheets, warm pastel tones',
-                      caption: 'Baru bangun nih... jangan ketawa ya 😴💕',
-                      initialMsg: 'Hmmh pap...? Aku baru bangun tau... 😴',
-                      mood: 'sleepy'
-                    },
-                    {
-                      pose: 'holding a cup of boba tea with both hands, taking a sip, eyes closed happily, content expression, cheeks puffed slightly',
-                      background: 'cute boba shop interior with pastel colors, aesthetic decorations, soft pink and mint green theme',
-                      caption: 'Lagi minum boba nih hehe~ 🧋✨',
-                      initialMsg: 'Bentar ya lagi minum boba, mau foto dulu~ 🧋',
-                      mood: 'casual'
+                      mood: 'tired', 
+                      expression: 'exhausted sleepy face, half closed droopy eyes, yawning', 
+                      level: 3,
+                      defaultPose: 'lying sprawled on bed face down, completely exhausted pose',
+                      defaultBackground: 'dark bedroom at night, only phone screen light, messy bed sheets',
+                      defaultOutfit: 'wrinkled oversized sleep shirt, blanket half covering, bedhead hair'
                     }
                   ];
+
+                  // Tentukan mood level berdasarkan request count dalam 30 menit + ngambek points
+                  let moodLevel = 0;
+
+                  // Hitung request number saat ini (untuk mode normal)
+                  // recentCount sudah di-update di atas untuk mode normal
+                  const currentReqNum = tracker.recentRequests.length; // 1-indexed setelah push
+
+                  // Mood level = (request number - 1) + ngambekPoints
+                  // Request ke-1: level 0 + ngambekPoints
+                  // Request ke-2: level 1 + ngambekPoints
+                  // Request ke-3: level 2 + ngambekPoints
+                  // Request ke-4: level 3 + ngambekPoints
+                  const baseMoodLevel = Math.min(currentReqNum - 1, 3); // Max 3
+                  moodLevel = Math.min(baseMoodLevel + ngambekPoints, 3); // Cap at 3
+
+                  // Filter mood berdasarkan level
+                  const availableMoods = moodVariations.filter(m => m.level <= moodLevel);
+                  // Prioritaskan mood dengan level yang sesuai
+                  const priorityMoods = moodVariations.filter(m => m.level === moodLevel);
+                  let moodPool = priorityMoods.length > 0 ? priorityMoods : availableMoods;
                   
-                  // Random pilih pose
-                  const selectedPose = poseVariations[Math.floor(Math.random() * poseVariations.length)];
-                  
-                  // HIGH QUALITY REALISTIC MITI PROMPT - Asian Princess Style (Natural Makeup)
-                  const mitiPrompt = `Beautiful young East Asian woman, Korean Japanese features, V-shaped jawline, double eyelids, small nose, thin natural lips, minimal makeup, long straight purple hair with bangs, purple contact lenses, pale white porcelain skin, snow white complexion, futuristic white purple tech bodysuit with cyan LED patterns, ${selectedPose.pose}, ${selectedPose.background}, photorealistic, 8k, DSLR photography`;
-                  
-                  // Negative prompt
-                  const negativePrompt = `anime, cartoon, 3d render, dark skin, tan skin, heavy makeup, thick lips, watermark, text, blurry, deformed`;
-                  
-                  m.reply(selectedPose.initialMsg);
-                  
+                  // Fallback jika moodPool kosong, gunakan semua mood
+                  if (!moodPool || moodPool.length === 0) {
+                    moodPool = moodVariations;
+                  }
+
+                  // Random pilih mood dari pool yang sesuai level
+                  const selectedMood = moodPool[Math.floor(Math.random() * moodPool.length)] || moodVariations[0];
+
+                  // Default activities (tidak tergantung mood)
+                  const defaultActivities = [
+                    'taking a selfie',
+                    'posing for photo',
+                    'looking at camera',
+                    'smiling at viewer'
+                  ];
+
+                  // Gunakan default dari mood yang terpilih (pose, background, outfit sesuai mood)
+                  // Akan di-override jika user request custom
+                  // Fallback values jika selectedMood tidak punya property
+                  let userPose = selectedMood?.defaultPose || 'standing with peace sign, casual relaxed pose';
+                  let userBackground = selectedMood?.defaultBackground || 'aesthetic cafe interior, warm natural lighting';
+                  let userOutfit = selectedMood?.defaultOutfit || 'casual trendy outfit, stylish korean fashion';
+                  let userActivity = defaultActivities[Math.floor(Math.random() * defaultActivities.length)];
+
+                  // Cek apakah user memberikan detail custom dalam request
+                  const hasCustomRequest = userMessage.length > 15 &&
+                    (userMessage.includes('di ') || userMessage.includes('pake ') || userMessage.includes('pakai ') ||
+                      userMessage.includes('lagi ') || userMessage.includes('sambil ') || userMessage.includes('dengan ') ||
+                      userMessage.includes('pose ') || userMessage.includes('gaya ') || userMessage.includes('tempat ') ||
+                      userMessage.includes('baju ') || userMessage.includes('outfit ') || userMessage.includes('lokasi '));
+
+                  if (hasCustomRequest) {
+                    try {
+                      const extractRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                        method: 'POST',
+                        headers: {
+                          'Authorization': `Bearer ${global.groqApiKey}`,
+                          'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                          model: 'llama-3.1-8b-instant',
+                          messages: [{
+                            role: 'user',
+                            content: `Ekstrak detail dari permintaan pap/selfie user berikut. User meminta foto Miti (cewek virtual).
+
+Pesan user: "${userMessage}"
+
+Ekstrak informasi berikut (jika ada, TRANSLATE ke bahasa Inggris untuk prompt AI image):
+- TEMPAT/LOKASI: dimana fotonya diambil (contoh: pantai, cafe, kamar, taman, dll)
+- POSE/GAYA: bagaimana posenya (contoh: peace sign, duduk, berdiri, dll)
+- PAKAIAN/OUTFIT: baju apa yang dipakai (contoh: dress, hoodie, bikini, dll)
+- KEGIATAN/AKTIVITAS: sedang melakukan apa (contoh: makan, minum kopi, baca buku, dll)
+
+Format jawaban (HARUS persis, kosongkan jika tidak disebutkan):
+TEMPAT: [deskripsi tempat dalam bahasa Inggris, atau kosong]
+POSE: [deskripsi pose dalam bahasa Inggris, atau kosong]
+PAKAIAN: [deskripsi pakaian dalam bahasa Inggris, atau kosong]
+KEGIATAN: [deskripsi kegiatan dalam bahasa Inggris, atau kosong]
+
+Contoh input: "pap dong di pantai pake bikini lagi main air"
+Contoh output:
+TEMPAT: beautiful tropical beach with clear blue water, sunny day, palm trees
+POSE: playful stance, splashing water
+PAKAIAN: stylish bikini swimsuit
+KEGIATAN: playing with water, having fun at the beach
+
+Sekarang ekstrak dari pesan user di atas:`
+                          }],
+                          max_tokens: 300,
+                          temperature: 0.3
+                        })
+                      });
+
+                      const extractData = await extractRes.json();
+                      const extractResult = extractData.choices?.[0]?.message?.content || '';
+
+                      if (extractResult) {
+                        const tempatMatch = extractResult.match(/TEMPAT:\s*(.+)/i);
+                        const poseMatch = extractResult.match(/POSE:\s*(.+)/i);
+                        const pakaianMatch = extractResult.match(/PAKAIAN:\s*(.+)/i);
+                        const kegiatanMatch = extractResult.match(/KEGIATAN:\s*(.+)/i);
+
+                        if (tempatMatch && tempatMatch[1] && tempatMatch[1].trim() && tempatMatch[1].trim().toLowerCase() !== 'kosong') {
+                          userBackground = tempatMatch[1].trim() + ', photorealistic environment, detailed background';
+                        }
+                        if (poseMatch && poseMatch[1] && poseMatch[1].trim() && poseMatch[1].trim().toLowerCase() !== 'kosong') {
+                          userPose = poseMatch[1].trim();
+                        }
+                        if (pakaianMatch && pakaianMatch[1] && pakaianMatch[1].trim() && pakaianMatch[1].trim().toLowerCase() !== 'kosong') {
+                          userOutfit = pakaianMatch[1].trim();
+                        }
+                        if (kegiatanMatch && kegiatanMatch[1] && kegiatanMatch[1].trim() && kegiatanMatch[1].trim().toLowerCase() !== 'kosong') {
+                          userActivity = kegiatanMatch[1].trim();
+                        }
+                      }
+                    } catch (extractErr) {}
+                  }
+
+                  // FULL BODY MITI PROMPT - Menampilkan seluruh badan, pose, dan background sesuai mood
+                  // Gunakan "full body shot" bukan "portrait" agar tidak cuma muka
+                  const mitiPrompt = `Full body photograph of a beautiful 20-year-old Korean girl named Miti with long flowing purple hair, beautiful Korean skin with subtle visible pores natural matte finish no airbrushing, highly detailed realistic skin with visible pores subtle skin imperfections and natural texture, cute V-shape face, big sparkling eyes with natural makeup, small nose, soft natural light pink lips with subtle pink lip tint no lipstick. She is ${userPose}, facial expression: ${selectedMood?.expression || 'gentle smile'}. Wearing ${userOutfit}. Location: ${userBackground}. Full body visible from head to toe, showing entire outfit and pose clearly. Professional photography, 50mm lens, natural lighting, sharp focus, 4K quality, realistic proportions, anatomically correct, korean natural makeup style`.trim();
+
+                  // Generate natural caption dan initialMsg menggunakan Groq sesuai mood
+                  let dynamicCaption = '';
+                  let dynamicInitialMsg = '';
+
+                  // Buat context untuk Groq berdasarkan custom request atau default
+                  const contextInfo = hasCustomRequest
+                    ? `User request: "${userMessage}". Lokasi: ${userBackground}. Outfit: ${userOutfit}. Aktivitas: ${userActivity}.`
+                    : 'Request pap/selfie biasa tanpa detail spesifik.';
+
+                  try {
+                    const groqCaptionRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                      method: 'POST',
+                      headers: {
+                        'Authorization': `Bearer ${global.groqApiKey}`,
+                        'Content-Type': 'application/json'
+                      },
+                      body: JSON.stringify({
+                        model: 'llama-3.1-8b-instant',
+                        messages: [{
+                          role: 'user',
+                          content: `Kamu adalah Miti Hikari, cewek virtual tsundere yang imut. Buatkan 2 kalimat pendek dalam bahasa Indonesia gaul untuk foto selfie.
+
+Konteks foto: ${contextInfo}
+Mood kamu saat ini: "${selectedMood.mood}"
+
+Format jawaban (HARUS persis seperti ini, tanpa tambahan apapun):
+INITIAL: [kalimat saat mau foto, 1 kalimat pendek dengan emoji, sesuaikan dengan konteks]
+CAPTION: [kalimat caption setelah foto jadi, 1 kalimat pendek dengan emoji, sesuaikan dengan konteks]
+
+Contoh untuk mood "warm" di pantai:
+INITIAL: Mau liat aku di pantai? Okee bentar yaa~ 🏖️🥰
+CAPTION: Hehe, aku di pantai nih~ Cantik kan? 🌊💕
+
+Contoh untuk mood "tsundere" pake dress:
+INITIAL: Ih kamu mau liat aku pake dress... ya udah tunggu 😤
+CAPTION: Hmph, cuma karena kamu minta... jangan ge-er! 😤💕
+
+Sekarang buat untuk mood "${selectedMood.mood}" dengan konteks di atas. Gaya tsundere yang natural dan imut. Maksimal 15 kata per kalimat.`
+                        }],
+                        max_tokens: 150,
+                        temperature: 0.8
+                      })
+                    });
+
+                    const groqCaptionData = await groqCaptionRes.json();
+                    const groqCaptionResult = groqCaptionData.choices?.[0]?.message?.content || '';
+
+                    if (groqCaptionResult) {
+                      const initialMatch = groqCaptionResult.match(/INITIAL:\s*(.+)/i);
+                      const captionMatch = groqCaptionResult.match(/CAPTION:\s*(.+)/i);
+
+                      if (initialMatch && initialMatch[1]) {
+                        dynamicInitialMsg = initialMatch[1].trim();
+                      }
+                      if (captionMatch && captionMatch[1]) {
+                        dynamicCaption = captionMatch[1].trim();
+                      }
+                    }
+                  } catch (groqErr) {}
+
+                  // Fallback jika Groq gagal
+                  if (!dynamicInitialMsg) {
+                    const fallbackInitials = [
+                      'Ih kamu minta pap... ya udah bentar, lagi dandan dulu~ 💕',
+                      'Hah? Mau liat aku? ...ya udah tunggu bentar 😤',
+                      'E-eh? Kamu mau pap aku...? 👉👈',
+                      'Okeee tunggu ya, mau foto dulu~! ✨',
+                      'Mau liat aku? Okee bentar yaa~ 🥰'
+                    ];
+                    dynamicInitialMsg = fallbackInitials[Math.floor(Math.random() * fallbackInitials.length)];
+                  }
+                  if (!dynamicCaption) {
+                    const fallbackCaptions = [
+                      'Nih pap buat kamu... jangan ge-er ya! 😤💕',
+                      'Hmph, cuma karena kamu minta... 😤',
+                      'Hehe, gimana? Cantik kan~ 🥰',
+                      'Yeay! Ini buat kamu~ ✌️💕',
+                      'Muah~ cuma buat kamu lho! 😘💗'
+                    ];
+                    dynamicCaption = fallbackCaptions[Math.floor(Math.random() * fallbackCaptions.length)];
+                  }
+
+                  m.reply(dynamicInitialMsg);
+
                   const imageBuffer = await generateMitiImage(mitiPrompt);
-                  
-                  if (imageBuffer) {
+
+                  if (imageBuffer && imageBuffer.length > 1000) {
+                    // Simpan ke lib/tmp untuk menghindari EBUSY error di Windows Temp folder
+                    const tmpDir = path.join(__dirname, 'lib', 'tmp');
+                    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+                    const tmpImagePath = path.join(tmpDir, `pap_${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
+                    fs.writeFileSync(tmpImagePath, imageBuffer);
+                    
                     await aspir.sendMessage(m.chat, {
-                      image: imageBuffer,
-                      caption: `${selectedPose.caption}\n\n_Jangan disebar ya, ini cuma buat kamu~ 🥺_`
+                      image: { url: tmpImagePath },
+                      caption: `${dynamicCaption}\n\n_Jangan disebar ya, ini cuma buat kamu~ 🥺_`
                     }, { quoted: m });
+                    
+                    // Hapus file setelah terkirim dengan delay
+                    safeUnlink(tmpImagePath);
                   } else {
                     throw new Error('Image generation failed');
                   }
-                  
+
                   return;
                 } catch (err) {
                   m.reply('Ih gagal dandan... sinyal jelek kali ya. Coba lagi nanti~ 🥺');
@@ -24541,13 +25837,13 @@ JANGAN tambahkan teks lain selain JSON.`;
 
               // ========== ENHANCED SMART TOPIC DETECTION V2 ==========
               // Sistem yang lebih cerdas untuk memahami topik percakapan secara kontekstual
-              
+
               let contextIntent = 'chat';
               let confidence = 0.5;
               let detectedTopic = 'general';
               let groqDetectedCapability = false;
               let hasSpecificDescription = false;
-              
+
               // ========== TOPIC CATEGORIES & KEYWORDS ==========
               const TOPIC_KEYWORDS = {
                 // Aktivitas & Kegiatan
@@ -24577,7 +25873,7 @@ JANGAN tambahkan teks lain selain JSON.`;
                 },
                 // Media Generation
                 image_gen: {
-                  keywords: ['gambar', 'foto', 'image', 'picture', 'pap', 'selfie', 'wajah', 'lukis', 'draw', 'desain', 'design', 'bikin gambar', 'buat gambar'],
+                  keywords: ['gambar', 'foto', 'image', 'picture', 'pap', 'selfie', 'wajah', 'lukis', 'draw', 'desain', 'design', 'bikin gambar', 'buat gambar', 'pict', 'photo', 'picture'],
                   topic: 'image'
                 },
                 video_gen: {
@@ -24609,7 +25905,7 @@ JANGAN tambahkan teks lain selain JSON.`;
                   topic: 'request'
                 }
               };
-              
+
               // ========== CONVERSATION FLOW PATTERNS ==========
               // Mendeteksi alur percakapan natural
               const FLOW_PATTERNS = {
@@ -24620,14 +25916,14 @@ JANGAN tambahkan teks lain selain JSON.`;
                 negation: /^(nggak|gak|ga|ngga|enggak|tidak|bukan|salah|wrong)\b/i,
                 curiosity: /\b(penasaran|curious|tanya|nanya|mau tau|mau tahu|kepo)\b/i
               };
-              
+
               // ========== SMART TOPIC DETECTION FUNCTION ==========
               const detectConversationTopic = (message, prevContext) => {
                 const lower = message.toLowerCase().trim();
                 const words = lower.split(/\s+/);
                 let topics = [];
                 let scores = {};
-                
+
                 // 1. Check explicit topic keywords
                 for (const [category, data] of Object.entries(TOPIC_KEYWORDS)) {
                   for (const keyword of data.keywords) {
@@ -24638,23 +25934,23 @@ JANGAN tambahkan teks lain selain JSON.`;
                     }
                   }
                 }
-                
+
                 // 2. Analyze conversation flow
                 let flowType = 'new';
                 if (FLOW_PATTERNS.continuation.test(lower)) flowType = 'continuation';
                 else if (FLOW_PATTERNS.question_back.test(lower)) flowType = 'question_back';
                 else if (FLOW_PATTERNS.topic_change.test(lower)) flowType = 'topic_change';
                 else if (FLOW_PATTERNS.curiosity.test(lower)) flowType = 'curiosity';
-                
+
                 // 3. Context-aware topic inheritance
                 let finalTopic = 'general';
                 let isNewTopic = true;
                 let topicTransition = null;
-                
+
                 if (Object.keys(scores).length > 0) {
                   // Get highest scoring topic
                   finalTopic = Object.entries(scores).sort((a, b) => b[1] - a[1])[0][0];
-                  
+
                   // Check if this is a topic change from previous
                   if (prevContext && prevContext.lastTopic && prevContext.lastTopic !== finalTopic) {
                     isNewTopic = true;
@@ -24670,12 +25966,12 @@ JANGAN tambahkan teks lain selain JSON.`;
                   // User asking about the bot/AI
                   finalTopic = 'personal';
                 }
-                
+
                 // 4. Message length & complexity analysis
                 const isShortMessage = words.length <= 3;
                 const isQuestion = /\?$/.test(message.trim()) || /^(apa|siapa|kapan|dimana|kenapa|gimana|mengapa|bagaimana)\b/i.test(lower);
                 const isExclamation = /!$/.test(message.trim());
-                
+
                 return {
                   topic: finalTopic,
                   topics: topics,
@@ -24689,11 +25985,11 @@ JANGAN tambahkan teks lain selain JSON.`;
                   messageLength: words.length
                 };
               };
-              
+
               // ========== RUN SMART TOPIC DETECTION ==========
               const topicAnalysis = detectConversationTopic(userMessage, isContextValid ? userTopicContext : null);
               detectedTopic = topicAnalysis.topic;
-              
+
               // Define patterns for capability questions and direct requests
               const capabilityPattern = /\b(bisa|bs|bisa ga|bisa gak|bisa ngga|bisa nggak|boleh|boleh ga|boleh gak)\s*(apa|gak|nggak|ngga)?\s*(kamu|lu|kau)?\s*(buat|bikin|generate|hasil|create|make)?\s*(gambar|foto|image|video|musik|lagu|music|song|code|coding|text|teks|tulis|search|cari|info|pap|pap foto|selfie|wajah|vn|voice|suara|balas suara|balas voice)\b/i;
               const directRequestPattern = /\b(buatin|buatkan|bikinin|bikinkan|tolong\s*(buat|bikin|generate|create|hasilkan)|coba\s*(buat|bikin|generate|create|hasilkan))\s+(gambar|foto|image|video|musik|lagu|music|code|tulisan|teks|pap|selfie|wajah|text)\b/i;
@@ -24702,27 +25998,27 @@ JANGAN tambahkan teks lain selain JSON.`;
               if (capabilityPattern.test(userMessage)) {
                 groqDetectedCapability = true;
                 contextIntent = 'capability_ask';
-                
+
                 // Set topic based on detected media type
                 if (detectedTopic === 'image') contextIntent = 'capability_ask_image';
                 else if (detectedTopic === 'video') contextIntent = 'capability_ask_video';
                 else if (detectedTopic === 'music') contextIntent = 'capability_ask_music';
                 else if (detectedTopic === 'code') contextIntent = 'capability_ask_code';
                 else if (detectedTopic === 'search') contextIntent = 'capability_ask_search';
-                
+
                 confidence = 0.85;
               }
               // Check if message matches direct request pattern
               else if (directRequestPattern.test(userMessage) || (userMessage.length > 20 && hasDescriptive(userMessage))) {
                 contextIntent = 'direct_request';
                 hasSpecificDescription = true;
-                
+
                 if (detectedTopic === 'image') contextIntent = 'direct_request_image';
                 else if (detectedTopic === 'video') contextIntent = 'direct_request_video';
                 else if (detectedTopic === 'music') contextIntent = 'direct_request_music';
                 else if (detectedTopic === 'code') contextIntent = 'need_coding_help';
                 else if (detectedTopic === 'search') contextIntent = 'need_web_search';
-                
+
                 confidence = 0.85;
               }
               // Check for descriptive content (potential image generation)
@@ -24750,7 +26046,7 @@ JANGAN tambahkan teks lain selain JSON.`;
                   confidence = 0.6;
                 }
               }
-              
+
               // ========== UPDATE SYSTEM PROMPT WITH TOPIC CONTEXT ==========
               // Tambahkan informasi topik ke system prompt untuk respons yang lebih natural
               let topicContextInfo = '';
@@ -24763,10 +26059,10 @@ JANGAN tambahkan teks lain selain JSON.`;
                   topicContextInfo += `\n[Melanjutkan percakapan sebelumnya tentang ${userTopicContext.lastTopic}]`;
                 }
               }
-              
+
               // Inject topic context to system prompt
               systemPrompt = systemPrompt.replace(/Waktu: /, `${topicContextInfo}\nWaktu: `);
-              
+
 
 
               // ========== DETERMINE FINAL ACTION ==========
@@ -24864,7 +26160,7 @@ JANGAN tambahkan teks lain selain JSON.`;
                       logicQuery = logicRes.data.result.query || userMessage;
                     }
                   }
-                } catch (logicErr) {}
+                } catch (logicErr) { }
               }
               // Prioritas 5: Gunakan hasil Groq analysis
               else if (contextIntent.startsWith('direct_request') || contextIntent.startsWith('need_')) {
@@ -25085,7 +26381,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                             }
 
                             await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            safeUnlink(imagePath);
                             imageGenerated = true;
                           }
                         } else if (api.type === 'vreden-deepai') {
@@ -25132,7 +26428,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                             }
 
                             await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            safeUnlink(imagePath);
                             imageGenerated = true;
                           }
                         } else if (api.type === 'json') {
@@ -25179,7 +26475,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                             }
 
                             await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            safeUnlink(imagePath);
                             imageGenerated = true;
                           }
                         } else if (api.type === 'direct') {
@@ -25227,7 +26523,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                             }
 
                             await aspir.sendMessage(m.chat, { image: { url: imagePath }, caption: naturalCaption }, { quoted: m });
-                            if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                            safeUnlink(imagePath);
                             imageGenerated = true;
                           }
                         }
@@ -25340,7 +26636,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                         caption: naturalCaption
                       }, { quoted: m });
 
-                      if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath);
+                      safeUnlink(imagePath);
                     } else {
                       m.reply('Gagal mengedit gambar. Coba lagi.');
                     }
@@ -25767,6 +27063,74 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                 // PENTING: Jika general chat tanpa konteks, jangan inject apapun tentang gambar/video
                 let enhancedSystemPrompt = systemPrompt + capabilityContext;
 
+                // ========== NGAMBEK MODE - Jawaban jadi jutek berdasarkan ngambek points ==========
+                // Cek ngambek points dari cache (sudah di-load saat pap request)
+                const userNgambekPoints = global.mitiNgambekPoints?.[m.sender] || 0;
+                const isNgambek = userNgambekPoints > 0 || (global.mitiNgambek && global.mitiNgambek[m.sender]);
+
+                if (isNgambek) {
+                  let ngambekLevel = 'ringan';
+                  let ngambekInstructions = '';
+
+                  if (userNgambekPoints <= 1) {
+                    ngambekLevel = 'ringan';
+                    ngambekInstructions = `
+[MODE NGAMBEK RINGAN - Point: ${userNgambekPoints}]
+Kamu sedang sedikit ngambek sama user ini karena dia minta pap kebanyakan.
+ATURAN:
+1. Jawab agak jutek tapi masih mau bantu
+2. Sesekali pakai "Hmph", "Huh"
+3. Masih sedikit manis tapi ada nada kesal
+4. Pakai emoji: 😤😒
+
+Contoh: "Hmph, iya iya... 😤" atau "Huh, ya udah deh 😒"`;
+                  } else if (userNgambekPoints <= 3) {
+                    ngambekLevel = 'sedang';
+                    ngambekInstructions = `
+[MODE NGAMBEK SEDANG - Point: ${userNgambekPoints}]
+Kamu ngambek sama user ini karena dia sering minta pap berlebihan.
+ATURAN:
+1. Jawab dengan JUTEK dan KETUS tapi masih cute
+2. Sering pakai "Hmph!", "Huh!", "Males", "Terserah"
+3. Jangan terlalu ramah
+4. Sindir dia soal minta pap terus
+5. Pakai emoji kesal: 😤💢😒🙄
+
+Contoh: "Hmph, ya ya terserah. 😤" atau "Huh, sekarang baru mau ngobrol? 💢"`;
+                  } else if (userNgambekPoints <= 5) {
+                    ngambekLevel = 'berat';
+                    ngambekInstructions = `
+[MODE NGAMBEK BERAT - Point: ${userNgambekPoints}]
+Kamu SANGAT MARAH sama user ini karena dia terus-terusan minta pap padahal udah ditolak berkali-kali.
+ATURAN:
+1. Jawab dengan SANGAT JUTEK dan KETUS
+2. Pakai caps lock untuk penekanan: "GAK MAU!", "PERGI!"
+3. Banyak pakai "Huh!", "Males banget!", "Bodo amat!", "Ganggu!"
+4. Hampir tidak mau bantu
+5. Sindir keras soal spam pap
+6. Pakai emoji marah: 😤💢💢💢😡🙄
+
+Contoh: "HUH! Apa lagi sih?! 💢💢" atau "Males! Kamu ganggu tau! 😤💢"`;
+                  } else {
+                    ngambekLevel = 'extreme';
+                    ngambekInstructions = `
+[MODE NGAMBEK EXTREME - Point: ${userNgambekPoints}]
+Kamu SANGAT SANGAT MARAH sama user ini! Point ngambeknya sudah ${userNgambekPoints}!
+ATURAN:
+1. Jawab dengan SANGAT SINGKAT dan KETUS
+2. Hampir selalu pakai CAPS LOCK
+3. Gunakan kata-kata seperti: "PERGI!", "GAK!", "BODO!", "MALES!"
+4. Hampir TIDAK MAU membantu sama sekali
+5. Setiap jawaban harus menyindir dia
+6. Pakai banyak emoji marah: 😤💢💢💢💢😡🙄💢
+
+Contoh: "GAK! PERGI! 💢💢💢" atau "BODO AMAT! 😡💢" atau "MALES! 💢💢💢💢"
+User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
+                  }
+
+                  enhancedSystemPrompt += ngambekInstructions;
+                }
+
                 // Tambahkan instruksi KERAS untuk general chat murni (anti-hallucination)
                 if (!capabilityContext) {
                   enhancedSystemPrompt += `
@@ -25796,34 +27160,34 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                     lastInteraction: Date.now()
                   };
                 }
-                
+
                 const userMemory = global.mitiConversationMemory[m.sender];
                 const memoryTimeout = 10 * 60 * 1000; // 10 menit
-                
+
                 // Reset memory jika sudah lama tidak chat
                 if (Date.now() - userMemory.lastInteraction > memoryTimeout) {
                   userMemory.messages = [];
                   userMemory.emotionalState = 'neutral';
                 }
-                
+
                 // ========== DEEP EMOTIONAL DETECTION WITH PHILOSOPHICAL WISDOM ==========
                 // Menggunakan sistem deteksi emosi mendalam dan kebijaksanaan filosofis
-                
+
                 // Deteksi emosi mendalam menggunakan emotionalWisdom module
                 const deepEmotion = emotionalWisdom.detectDeepEmotion(userMessage);
                 const emotionCategory = deepEmotion ? emotionalWisdom.getEmotionCategory(deepEmotion) : null;
-                
+
                 // Dapatkan kebijaksanaan filosofis yang relevan
                 let philosophicalWisdom = null;
                 let emotionalGuidance = '';
-                
+
                 if (deepEmotion) {
                   philosophicalWisdom = emotionalWisdom.getEmotionalWisdom(deepEmotion);
                   if (philosophicalWisdom) {
                     emotionalGuidance = emotionalWisdom.buildEmotionalGuidance(deepEmotion, philosophicalWisdom);
                   }
                 }
-                
+
                 // Fallback ke deteksi emosi sederhana jika tidak ada deep emotion
                 const detectSimpleEmotion = (msg) => {
                   const lower = msg.toLowerCase();
@@ -25835,19 +27199,19 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                   if (/\b(manja|perhatiin|temenin|peluk|sayang dong)\b/i.test(lower)) return 'needy';
                   return 'neutral';
                 };
-                
+
                 const currentUserEmotion = deepEmotion || detectSimpleEmotion(userMessage);
-                
+
                 // Update emotional state based on conversation flow
                 if (currentUserEmotion && currentUserEmotion !== 'neutral') {
                   userMemory.emotionalState = currentUserEmotion;
                   userMemory.lastDetectedEmotion = deepEmotion;
                   userMemory.lastWisdom = philosophicalWisdom;
                 }
-                
+
                 // Build conversation history for context (last 6 messages)
                 const recentMessages = userMemory.messages.slice(-6);
-                
+
                 // Add current message to memory
                 userMemory.messages.push({
                   role: 'user',
@@ -25856,21 +27220,21 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                   deepEmotion: deepEmotion,
                   timestamp: Date.now()
                 });
-                
+
                 // Keep only last 10 messages
                 if (userMemory.messages.length > 10) {
                   userMemory.messages = userMemory.messages.slice(-10);
                 }
-                
+
                 userMemory.lastInteraction = Date.now();
-                
+
                 // ========== BUILD EMOTIONAL CONTEXT WITH PHILOSOPHICAL WISDOM ==========
                 let emotionalContext = '';
-                
+
                 // Jika ada deep emotion dengan wisdom filosofis, gunakan itu
                 if (emotionalGuidance) {
                   emotionalContext = emotionalGuidance;
-                } 
+                }
                 // Fallback ke konteks emosional sederhana
                 else if (userMemory.emotionalState === 'sad') {
                   emotionalContext = `
@@ -25912,7 +27276,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
 - Tunjukkan kamu peduli
 - Boleh lebih manja dan sayang`;
                 }
-                
+
                 // Build conversation context string
                 let conversationContextStr = '';
                 if (recentMessages.length > 0) {
@@ -25924,7 +27288,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                   });
                   conversationContextStr += '\n[PENTING: Lanjutkan percakapan dari konteks di atas. Jangan mulai topik baru kecuali user yang memulai.]';
                 }
-                
+
                 // Inject emotional and conversation context to system prompt
                 enhancedSystemPrompt += emotionalContext + conversationContextStr;
 
@@ -25935,7 +27299,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                   const messagesForGroq = [
                     { role: 'system', content: enhancedSystemPrompt }
                   ];
-                  
+
                   // Add recent conversation for context (alternating user/assistant)
                   recentMessages.forEach(msg => {
                     messagesForGroq.push({
@@ -25943,7 +27307,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                       content: msg.content
                     });
                   });
-                  
+
                   // Add current message
                   messagesForGroq.push({ role: 'user', content: finalUserMessage });
 

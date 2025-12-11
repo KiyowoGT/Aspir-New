@@ -1,2 +1,4 @@
 node_modules
 session
+lib/tmp
+package-lock.json
