@@ -18050,51 +18050,98 @@ Melanggar? garansi angus! `
 
             try {
               let url = await uploadToPomf(media);
-              const imageResponse = await Gemini.gemini_image(
-                JSON.stringify(initialMessages), // Konversi menjadi string
-                url
-              );
+              if (!url || url === 'error') {
+                url = await uploadToCdn(media);
+              }
 
-              if (typeof imageResponse === 'object' && imageResponse.content) {
-                // Balas hanya isi dari respons gambar
+              let imageResponse = null;
+
+              // Try NekoLabs Claude Sonnet 4 first (default)
+              try {
+                console.log('[GEM DEBUG] Trying NekoLabs Claude Sonnet 4...');
+                const systemPrompt = initialMessages[0]?.content || 'kamu adalah asisten yang ramah';
+                const userText = text || 'Jelaskan gambar ini';
+                const nekolabsUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(userText)}&systemPrompt=${encodeURIComponent(systemPrompt)}&imageUrl=${encodeURIComponent(url)}`;
+                const nekolabsRes = await axios.get(nekolabsUrl, { timeout: 60000 });
+                console.log('[GEM DEBUG] NekoLabs response:', JSON.stringify(nekolabsRes.data));
+                if (nekolabsRes.data?.success && nekolabsRes.data?.result) {
+                  imageResponse = { content: nekolabsRes.data.result };
+                  console.log('[GEM DEBUG] NekoLabs Claude success');
+                }
+              } catch (e) {
+                console.log('[GEM DEBUG] NekoLabs Claude failed:', e.message);
+              }
+
+              // Fallback: Try Groq vision if NekoLabs failed
+              if (!imageResponse) {
+                try {
+                  console.log('[GEM DEBUG] Trying Groq vision fallback...');
+                  const groqVisionRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                      'Authorization': `Bearer ${global.groqApiKey}`,
+                      'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                      model: 'llama-3.2-90b-vision-preview',
+                      messages: [
+                        {
+                          role: 'user',
+                          content: [
+                            { type: 'text', text: text || 'Jelaskan gambar ini' },
+                            { type: 'image_url', image_url: { url: url } }
+                          ]
+                        }
+                      ],
+                      max_tokens: 1024
+                    })
+                  });
+                  const groqVisionData = await groqVisionRes.json();
+                  if (groqVisionData.choices?.[0]?.message?.content) {
+                    imageResponse = { content: groqVisionData.choices[0].message.content };
+                    console.log('[GEM DEBUG] Groq vision success');
+                  }
+                } catch (e) {
+                  console.log('[GEM DEBUG] Groq vision failed:', e.message);
+                }
+              }
+
+              if (imageResponse && imageResponse.content) {
                 m.reply(imageResponse.content);
-                return; // Mengakhiri eksekusi setelah menangani gambar
+                return;
               } else {
                 m.reply('Tidak ada konten yang tersedia dari respons gambar.');
                 return;
               }
             } catch (err) {
-              try {
-                let urll = await uploadToCdn(media);
-                const imageResponse = await Gemini.gemini_image(
-                  JSON.stringify(initialMessages),
-                  urll
-                );
-
-                if (typeof imageResponse === 'object' && imageResponse.content) {
-                  m.reply(imageResponse.content);
-                  return; // Mengakhiri eksekusi setelah menangani gambar
-                } else {
-                  m.reply('Tidak ada konten yang tersedia dari respons gambar.');
-                  return;
-                }
-              } catch (err) {
-                m.reply(`Gagal mengunggah media: ${err.message}`);
-                return; // Mengakhiri eksekusi jika ada kesalahan
-              }
+              console.log('[GEM DEBUG] Error:', err.message);
+              m.reply(`Gagal memproses gambar: ${err.message}`);
+              return;
             } finally {
               try {
-                await fs.unlinkSync(media); // Hapus file media setelah selesai
+                await fs.unlinkSync(media);
               } catch (err) {
                 console.error('Gagal menghapus file:', err.message);
               }
             }
           }
 
-          // Panggil API Chat jika tidak ada gambar
-          const chatResponse = await Gemini.gemini_chat(JSON.stringify(initialMessages)); // Konversi ke string
+          // Panggil API Chat jika tidak ada gambar - gunakan NekoLabs Claude
+          try {
+            console.log('[GEM DEBUG] Text only - Trying NekoLabs Claude...');
+            const systemPrompt = initialMessages[0]?.content || 'kamu adalah asisten yang ramah';
+            const nekolabsUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(text)}&systemPrompt=${encodeURIComponent(systemPrompt)}`;
+            const nekolabsRes = await axios.get(nekolabsUrl, { timeout: 60000 });
+            if (nekolabsRes.data?.success && nekolabsRes.data?.result) {
+              m.reply(nekolabsRes.data.result);
+              return;
+            }
+          } catch (e) {
+            console.log('[GEM DEBUG] NekoLabs text failed:', e.message);
+          }
 
-          // Ambil hanya nilai dari content
+          // Fallback to Gemini chat
+          const chatResponse = await Gemini.gemini_chat(JSON.stringify(initialMessages));
           const chatContent = chatResponse?.content || 'Tidak ada konten yang tersedia';
           m.reply(chatContent);
         } catch (error) {
@@ -20638,10 +20685,9 @@ Melanggar? garansi angus! `
             return m.reply('⚠️ Kamu sudah mencapai batas 5x generate gambar hari ini. Coba lagi besok ya!');
           }
 
-          preact();
           if (!global.lastGenImage) global.lastGenImage = {};
 
-          let imagePrompt = text;
+          let userRequest = text;
           let sourceImageUrl = null;
 
           // Cek quoted image
@@ -20650,80 +20696,119 @@ Melanggar? garansi angus! `
             try {
               const imgBuffer = await quotedMsg.download();
               const uploadRes = await uploadToPomf(imgBuffer);
-              if (uploadRes) sourceImageUrl = uploadRes;
-            } catch (e) { }
+              if (uploadRes && uploadRes !== 'error') sourceImageUrl = uploadRes;
+            } catch (e) {
+              console.log('[IMG2IMG DEBUG] Upload quoted image error:', e.message);
+            }
           }
 
           // Fallback ke last generated image
           if (!sourceImageUrl && global.lastGenImage[m.sender]) {
             sourceImageUrl = global.lastGenImage[m.sender].url;
-            const lastPrompt = global.lastGenImage[m.sender].prompt || '';
-            imagePrompt = `${lastPrompt}, ${imagePrompt}`;
           }
 
           if (!sourceImageUrl) {
             return m.reply(`Reply ke gambar yang ingin diedit, atau buat gambar dulu dengan "${prefix}txt2img ..."`);
           }
 
-          m.reply('🎨 Sedang mengedit gambar, mohon tunggu...');
+          console.log('[IMG2IMG DEBUG] Starting img2img process');
+          console.log('[IMG2IMG DEBUG] User Request:', userRequest);
+          console.log('[IMG2IMG DEBUG] Source Image URL:', sourceImageUrl);
 
-          const pollinationsImg2ImgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&image=${encodeURIComponent(sourceImageUrl)}`;
-          const imgRes = await axios.get(pollinationsImg2ImgUrl, { timeout: 90000, responseType: 'arraybuffer' });
+          // Step 1: Kirim ke Claude Sonnet 4 untuk menganalisis gambar, membuat respons natural, dan prompt
+          let enhancedPrompt = userRequest;
+          let naturalResponse = '🎨 Oke, aku lagi proses ya...';
+          try {
+            console.log('[IMG2IMG DEBUG] Asking Claude Sonnet 4 to analyze and create prompt...');
+            const systemPrompt = `Kamu adalah Miti, asisten AI yang imut dan ramah. User mengirim gambar dan meminta kamu untuk mengeditnya.
 
-          if (imgRes.headers['content-type']?.includes('image') && imgRes.data.length > 5000) {
-            const imagePath = `./data/genimg_${Date.now()}.png`;
-            fs.writeFileSync(imagePath, Buffer.from(imgRes.data));
+Tugas kamu:
+1. Analisis gambar yang dikirim
+2. Buat respons natural dan friendly dalam bahasa Indonesia yang menunjukkan kamu memahami permintaan user (1-2 kalimat)
+3. Buat prompt dalam bahasa Inggris untuk image generation
 
-            try {
-              const uploadedUrl = await uploadToPomf(Buffer.from(imgRes.data));
-              if (uploadedUrl) global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: imagePrompt, time: Date.now() };
-            } catch (e) { }
+Format respons HARUS seperti ini (gunakan separator |||):
+[respons natural]|||[prompt dalam bahasa Inggris]
 
-            if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
-            const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+Contoh:
+"Wah gambar cewek cantik! Oke aku ubah rambutnya jadi pink ya~|||dye hair vibrant pink, same pose and expression, maintain face features"`;
 
-            // Generate natural caption using Groq
-            let naturalCaption = ` ${imagePrompt}`;
+            const claudeUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(userRequest)}&systemPrompt=${encodeURIComponent(systemPrompt)}&imageUrl=${encodeURIComponent(sourceImageUrl)}`;
 
-            try {
-              const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${global.groqApiKey}`,
-                  'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                  model: 'llama-3.1-8b-instant',
-                  messages: [
-                    { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang diedit. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
-                    { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
-                  ],
-                  max_tokens: 200,
-                  temperature: 0.7
-                })
-              });
-              const groqData = await groqRes.json();
-              const groqCaption = groqData.choices?.[0]?.message?.content;
+            const claudeRes = await axios.get(claudeUrl, { timeout: 60000 });
+            console.log('[IMG2IMG DEBUG] Claude Response:', JSON.stringify(claudeRes.data));
 
-              if (groqCaption) {
-                naturalCaption = ` ${imagePrompt}`;
+            if (claudeRes.data?.success && claudeRes.data?.result) {
+              const result = claudeRes.data.result.trim();
+              if (result.includes('|||')) {
+                const parts = result.split('|||');
+                naturalResponse = parts[0].trim();
+                enhancedPrompt = parts[1].trim();
+              } else {
+                enhancedPrompt = result;
+                naturalResponse = '🎨 Oke, aku proses permintaanmu ya~';
               }
-            } catch (captionErr) {
-              console.log('[IMG2IMG GROQ CAPTION ERROR]', captionErr.message);
-              // Use fallback caption if Groq fails
+              console.log('[IMG2IMG DEBUG] Natural Response:', naturalResponse);
+              console.log('[IMG2IMG DEBUG] Enhanced Prompt:', enhancedPrompt);
             }
+          } catch (e) {
+            console.log('[IMG2IMG DEBUG] Claude failed, using fallback:', e.message);
+            naturalResponse = '🎨 Oke, aku coba edit gambarnya ya~';
+          }
 
-            await aspir.sendMessage(m.chat, {
-              image: { url: imagePath },
-              caption: naturalCaption
-            }, { quoted: m });
+          // Kirim respons natural dari Claude
+          m.reply(naturalResponse);
 
-            safeUnlink(imagePath);
+          // Step 2: Gunakan prompt hasil Claude + imageUrl ke nano-banana untuk generate gambar
+          const nekolabsImg2ImgUrl = `https://api.nekolabs.web.id/image-generation/nano-banana/v6?prompt=${encodeURIComponent(enhancedPrompt)}&imageUrl=${encodeURIComponent(sourceImageUrl)}`;
+          console.log('[IMG2IMG DEBUG] NekoLabs nano-banana URL:', nekolabsImg2ImgUrl);
+
+          const imgRes = await axios.get(nekolabsImg2ImgUrl, { timeout: 120000 });
+          console.log('[IMG2IMG DEBUG] nano-banana Response:', JSON.stringify(imgRes.data));
+
+          if (imgRes.data?.success && imgRes.data?.result) {
+            const resultImageUrl = imgRes.data.result;
+            console.log('[IMG2IMG DEBUG] Result Image URL:', resultImageUrl);
+
+            const imgData = await axios.get(resultImageUrl, { responseType: 'arraybuffer', timeout: 60000 });
+            console.log('[IMG2IMG DEBUG] Image downloaded, size:', imgData.data?.byteLength || 0, 'bytes');
+
+            if (imgData.data && imgData.data.byteLength > 5000) {
+              const imagePath = `./data/genimg_${Date.now()}.png`;
+              fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+              console.log('[IMG2IMG DEBUG] Image saved to:', imagePath);
+
+              try {
+                const uploadedUrl = await uploadToPomf(Buffer.from(imgData.data));
+                console.log('[IMG2IMG DEBUG] Uploaded URL:', uploadedUrl);
+                if (uploadedUrl && uploadedUrl !== 'error') global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: enhancedPrompt, time: Date.now() };
+              } catch (e) {
+                console.log('[IMG2IMG DEBUG] Upload error:', e.message);
+              }
+
+              if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+
+              let naturalCaption = `✨ ${enhancedPrompt}`;
+
+              console.log('[IMG2IMG DEBUG] Sending image to chat');
+              await aspir.sendMessage(m.chat, {
+                image: { url: imagePath },
+                caption: naturalCaption
+              }, { quoted: m });
+
+              safeUnlink(imagePath);
+              console.log('[IMG2IMG DEBUG] Process completed successfully');
+            } else {
+              console.log('[IMG2IMG DEBUG] Image data too small or invalid');
+              m.reply('Gagal mengedit gambar. Gambar hasil terlalu kecil.');
+            }
           } else {
-            m.reply('Gagal mengedit gambar. Coba lagi.');
+            console.log('[IMG2IMG DEBUG] API response failed - success:', imgRes.data?.success, 'result:', imgRes.data?.result);
+            m.reply('Gagal mengedit gambar. API tidak merespons dengan benar.');
           }
         } catch (err) {
           console.error('[IMG2IMG ERROR]', err);
+          console.log('[IMG2IMG DEBUG] Error details:', err.message, err.response?.data);
           m.reply(`Gagal mengedit gambar: ${err.message}`);
         }
       }
@@ -20836,47 +20921,33 @@ Melanggar? garansi angus! `
       }
         break
 
-      // ========== TEXT TO SPEECH ==========
-      case 'tts': {
+      // ========== TEXT TO SPEECH (NekoLabs Nova) ==========
+      case 'ttsn':
+      case 'ttsnova': {
         if (m.chat == allowedGroupId) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
-        if (!text) return m.reply(`Contoh: ${prefix}tts Halo, apa kabar?`);
+        if (!text) return m.reply(`Contoh: ${prefix}ttsnova Halo, apa kabar?`);
 
         try {
           preact();
-          const { EdgeTTS } = require('edge-tts-universal');
-
-          const splitTextToChunks = (txt, maxLen = 300) => {
-            const chunks = [];
-            const sentences = txt.split(/(?<=[.!?।])\s+/);
-            let current = '';
-            for (const sentence of sentences) {
-              if ((current + ' ' + sentence).length > maxLen && current) {
-                chunks.push(current.trim());
-                current = sentence;
-              } else {
-                current = current ? current + ' ' + sentence : sentence;
-              }
-            }
-            if (current.trim()) chunks.push(current.trim());
-            return chunks.length ? chunks : [txt.substring(0, maxLen)];
-          };
-
-          const chunks = splitTextToChunks(text);
-          for (let i = 0; i < chunks.length; i++) {
-            const audioPath = `./data/tts_${Date.now()}_${i}.mp3`;
-            const tts = new EdgeTTS(chunks[i], 'id-ID-GadisNeural');
-            const result = await tts.synthesize();
-            const arrayBuffer = await result.audio.arrayBuffer();
-            fs.writeFileSync(audioPath, Buffer.from(arrayBuffer));
-            await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: i === 0 ? m : null });
-            if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
-            if (i < chunks.length - 1) await delay(500);
+          console.log('[TTS NOVA] Generating voice with NekoLabs nova...');
+          
+          const ttsUrl = `https://api.nekolabs.web.id/tools/tts/openai?text=${encodeURIComponent(text)}&voice=nova`;
+          const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
+          
+          if (ttsRes.data?.success && ttsRes.data?.result) {
+            await aspir.sendMessage(m.chat, {
+              audio: { url: ttsRes.data.result },
+              mimetype: 'audio/mpeg',
+              ptt: true
+            }, { quoted: m });
+          } else {
+            m.reply('Gagal membuat audio. Coba lagi.');
           }
         } catch (err) {
-          console.error('[TTS ERROR]', err);
+          console.error('[TTS NOVA ERROR]', err);
           m.reply(`Gagal membuat audio: ${err.message}`);
         }
       }
@@ -23167,6 +23238,118 @@ Melanggar? garansi angus! `
       }
         break
 
+      case 'ttsall':
+      case 'allvoice': {
+        // Test semua voice TTS NekoLabs sekaligus
+        if (m.chat == allowedGroupId) {
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) {
+            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
+            return;
+          }
+        }
+        if (!text) return m.reply(`Contoh: ${prefix}ttsall Halo, ini adalah test suara`);
+
+        const voices = ['chelsie'];
+
+        m.reply(`🎙️ Generating ${voices.length} voice samples...\nText: "${text}"\n\nMohon tunggu, proses satu per satu...`);
+
+        let successCount = 0;
+        let failCount = 0;
+
+        for (let i = 0; i < voices.length; i++) {
+          const voice = voices[i];
+          try {
+            // Jeda 2 detik sebelum generate (kecuali yang pertama)
+            if (i > 0) {
+              await new Promise(r => setTimeout(r, 2000));
+            }
+
+            console.log(`[TTS-ALL] Generating voice ${i + 1}/${voices.length}: ${voice}`);
+            m.reply(`⏳ [${i + 1}/${voices.length}] Generating voice: *${voice}*...`);
+
+            const ttsUrl = `https://api.nekolabs.web.id/tools/tts/qwen?text=${encodeURIComponent(text)}&voice=${voice}`;
+            const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
+
+            if (ttsRes.data?.success && ttsRes.data?.result) {
+              await aspir.sendMessage(m.chat, {
+                audio: { url: ttsRes.data.result },
+                mimetype: 'audio/mpeg',
+                ptt: true
+              }, { quoted: m });
+
+              successCount++;
+              console.log(`[TTS-ALL] Voice ${voice} success`);
+
+              // Jeda 1.5 detik setelah kirim audio
+              await new Promise(r => setTimeout(r, 1500));
+            } else {
+              failCount++;
+              m.reply(`❌ Voice *${voice}* gagal: no result`);
+              console.log(`[TTS-ALL] Voice ${voice} failed: no result`);
+            }
+          } catch (e) {
+            failCount++;
+            m.reply(`❌ Voice *${voice}* error: ${e.message}`);
+            console.log(`[TTS-ALL] Voice ${voice} error:`, e.message);
+          }
+        }
+
+        m.reply(`\n✅ *Selesai!*\nSuccess: ${successCount}/${voices.length}\nFailed: ${failCount}`);
+      }
+        break
+
+      case 'tts':
+      case 'ttsai': {
+        // TTS dengan pilihan voice
+        if (m.chat == allowedGroupId) {
+          const botNumber = await aspir.decodeJid(aspir.user.id);
+          if (botNumber !== allowedBotNumber) {
+            console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
+            return;
+          }
+        }
+
+        const validVoices = ['chelsie'];
+
+        if (!text) {
+          return m.reply(`🎙️ *Text to Speech AI (Qwen)*\n\nContoh:\n• ${prefix}tts Halo semuanya\n• ${prefix}tts cherry Halo dengan suara cherry\n\n*Voice tersedia:*\n${validVoices.join(', ')}\n\nDefault voice: cherry`);
+        }
+
+        let voice = 'cherry';
+        let ttsText = text;
+
+        // Cek apakah kata pertama adalah voice
+        const firstWord = text.split(' ')[0].toLowerCase();
+        if (validVoices.includes(firstWord)) {
+          voice = firstWord;
+          ttsText = text.split(' ').slice(1).join(' ');
+          if (!ttsText) return m.reply(`Masukkan teks setelah nama voice!\nContoh: ${prefix}tts ${voice} Halo semuanya`);
+        }
+
+        try {
+          await preact();
+          console.log(`[TTS] Voice: ${voice}, Text: ${ttsText}`);
+
+          const ttsUrl = `https://api.nekolabs.web.id/tools/tts/qwen?text=${encodeURIComponent(ttsText)}&voice=${voice}`;
+          const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
+
+          if (ttsRes.data?.success && ttsRes.data?.result) {
+            await aspir.sendMessage(m.chat, {
+              audio: { url: ttsRes.data.result },
+              mimetype: 'audio/mpeg',
+              ptt: true
+            }, { quoted: m });
+          } else {
+            m.reply('Gagal generate TTS. Coba lagi.');
+          }
+        } catch (e) {
+          console.log('[TTS] Error:', e.message);
+          m.reply('Gagal generate TTS: ' + e.message);
+        }
+      }
+        break
+
       case 'see':
         {
           if (!m.quoted) return;
@@ -24217,17 +24400,84 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
               // ========== PROCESS IMAGE (User sends image or replies to image) ==========
               if (isUserImage || isQuotedImage) {
                 try {
-                  await preact();
                   const imgSource = isUserImage ? m : quoted;
+                  const imgCaption = isUserImage ? (m.body || m.text || '') : '';
+                  const userPrompt = userMessage || imgCaption || '';
+
+                  // Step 1: Validasi dulu apakah user minta edit gambar (tanpa upload gambar dulu)
+                  let isEditRequest = false;
+                  let naturalResponse = '';
+                  let enhancedPrompt = '';
+
+                  if (userPrompt && userPrompt.trim().length > 0) {
+                    try {
+                      console.log('[MITI IMAGE DEBUG] Step 1: Validating if user wants to edit image...');
+                      console.log('[MITI IMAGE DEBUG] User prompt:', userPrompt);
+
+                      const validationSystemPrompt = `Kamu adalah Miti, asisten AI yang imut dan ramah. User mengirim gambar dengan caption/pesan.
+
+Tugas kamu:
+1. Tentukan apakah user meminta untuk MENGEDIT/MENGUBAH gambar tersebut (misalnya: ubah warna rambut, tambah topi, ganti background, dll)
+2. Jika YA (user minta edit), buat respons natural + prompt untuk image generation
+3. Jika TIDAK (user hanya bertanya/komentar tentang gambar), jawab dengan "NOT_EDIT"
+
+Format jika user MINTA EDIT (gunakan separator |||):
+[respons natural dalam bahasa Indonesia, 1-2 kalimat, friendly]|||[prompt dalam bahasa Inggris untuk image generation]
+
+Contoh jika minta edit:
+"Wah cantik banget! Oke aku ubah rambutnya jadi pink ya~|||dye hair vibrant pink, same pose and expression, maintain face features"
+
+Jika user TIDAK minta edit, HANYA balas:
+NOT_EDIT
+
+Contoh pesan yang MINTA EDIT: "ubah rambutnya jadi biru", "ganti background jadi pantai", "tambahkan topi"
+Contoh pesan yang TIDAK minta edit: "ini gambar apa?", "cantik ga?", "siapa ini?"`;
+
+                      const validationUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(userPrompt)}&systemPrompt=${encodeURIComponent(validationSystemPrompt)}`;
+                      const validationRes = await axios.get(validationUrl, { timeout: 30000 });
+                      console.log('[MITI IMAGE DEBUG] Validation response:', JSON.stringify(validationRes.data));
+
+                      if (validationRes.data?.success && validationRes.data?.result) {
+                        const result = validationRes.data.result.trim();
+
+                        if (result !== 'NOT_EDIT' && result.includes('|||')) {
+                          // User minta edit gambar
+                          isEditRequest = true;
+                          const parts = result.split('|||');
+                          naturalResponse = parts[0].trim();
+                          enhancedPrompt = parts[1].trim();
+                          console.log('[MITI IMAGE DEBUG] Edit request detected!');
+                          console.log('[MITI IMAGE DEBUG] Natural Response:', naturalResponse);
+                          console.log('[MITI IMAGE DEBUG] Enhanced Prompt:', enhancedPrompt);
+
+                          // Langsung kirim respons natural SEBELUM upload gambar
+                          m.reply(naturalResponse);
+                        } else {
+                          console.log('[MITI IMAGE DEBUG] Not an edit request, will analyze image normally');
+                        }
+                      }
+                    } catch (e) {
+                      console.log('[MITI IMAGE DEBUG] Validation failed:', e.message);
+                    }
+                  }
+
+                  // Step 2: Download dan upload gambar
                   const media = await aspir.downloadAndSaveMediaMessage(imgSource, `miti_img_${Date.now()}`);
                   if (media) {
                     let imageUrl = null;
 
                     // Upload image
                     try {
-                      const uguRes = await UploadFileUgu(media);
-                      if (uguRes?.url) imageUrl = uguRes.url;
+                      const uploadRes = await uploadToPomf(media);
+                      if (uploadRes && uploadRes !== 'error') imageUrl = uploadRes;
                     } catch { }
+
+                    if (!imageUrl) {
+                      try {
+                        const uguRes = await UploadFileUgu(media);
+                        if (uguRes?.url) imageUrl = uguRes.url;
+                      } catch { }
+                    }
 
                     if (!imageUrl) {
                       try {
@@ -24235,43 +24485,131 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                       } catch { }
                     }
 
-                    if (!imageUrl) {
-                      try {
-                        imageUrl = await uploadToPomf(media);
-                      } catch { }
-                    }
+                    console.log('[MITI IMAGE DEBUG] Image uploaded to:', imageUrl);
 
                     if (imageUrl) {
                       hasMedia = true;
-                      const imgCaption = isUserImage ? (m.body || m.text || '') : '';
-                      const userPrompt = userMessage || imgCaption || 'Jelaskan gambar ini dalam bahasa Indonesia';
 
+                      // Step 3: Jika edit request, jalankan img2img
+                      if (isEditRequest && enhancedPrompt) {
+                        console.log('[MITI IMAGE DEBUG] Running img2img with nano-banana...');
+
+                        try {
+                          const nekolabsImg2ImgUrl = `https://api.nekolabs.web.id/image-generation/nano-banana/v6?prompt=${encodeURIComponent(enhancedPrompt)}&imageUrl=${encodeURIComponent(imageUrl)}`;
+                          console.log('[MITI IMAGE DEBUG] nano-banana URL:', nekolabsImg2ImgUrl);
+
+                          const imgRes = await axios.get(nekolabsImg2ImgUrl, { timeout: 120000 });
+                          console.log('[MITI IMAGE DEBUG] nano-banana response:', JSON.stringify(imgRes.data));
+
+                          if (imgRes.data?.success && imgRes.data?.result) {
+                            const resultImageUrl = imgRes.data.result;
+                            const imgData = await axios.get(resultImageUrl, { responseType: 'arraybuffer', timeout: 60000 });
+
+                            if (imgData.data && imgData.data.byteLength > 5000) {
+                              const imagePath = `./data/genimg_${Date.now()}.png`;
+                              fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+
+                              // Upload hasil untuk lastGenImage
+                              try {
+                                const uploadedUrl = await uploadToPomf(Buffer.from(imgData.data));
+                                if (uploadedUrl && uploadedUrl !== 'error') {
+                                  if (!global.lastGenImage) global.lastGenImage = {};
+                                  global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: enhancedPrompt, time: Date.now() };
+                                }
+                              } catch (e) { }
+
+                              await aspir.sendMessage(m.chat, {
+                                image: { url: imagePath },
+                                caption: `✨ ${enhancedPrompt}`
+                              }, { quoted: m });
+
+                              safeUnlink(imagePath);
+                              console.log('[MITI IMAGE DEBUG] Image edit completed successfully');
+                            } else {
+                              m.reply('Gagal mengedit gambar. Coba lagi ya~');
+                            }
+                          } else {
+                            m.reply('Gagal mengedit gambar. API tidak merespons dengan benar.');
+                          }
+                        } catch (e) {
+                          console.log('[MITI IMAGE DEBUG] nano-banana failed:', e.message);
+                          m.reply('Gagal mengedit gambar: ' + e.message);
+                        }
+
+                        if (fs.existsSync(media)) fs.unlinkSync(media);
+                        return; // Stop processing, image edit done
+                      }
+
+                      // Step 4: Bukan request edit - analisis gambar biasa
+                      await preact();
+                      const finalUserPrompt = userPrompt || 'Jelaskan gambar ini dalam bahasa Indonesia';
                       let imgAnalysis = null;
 
-                      // Try Gemini first
+                      // Try NekoLabs Claude Sonnet 4 first (default)
                       try {
-                        const GeminiImg = require('btch-gemini');
-                        const imgMessages = [{ role: 'user', content: userPrompt }];
-                        const imgResponse = await GeminiImg.gemini_image(JSON.stringify(imgMessages), imageUrl);
-                        if (imgResponse) imgAnalysis = imgResponse;
+                        console.log('[MITI IMAGE DEBUG] Analyzing image with Claude Sonnet 4...');
+                        const systemPrompt = 'kamu adalah asisten si miti yang imut dan ramah. Jelaskan atau komentari gambar yang dikirim user dengan gaya yang friendly dan natural.';
+                        const nekolabsUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(finalUserPrompt)}&systemPrompt=${encodeURIComponent(systemPrompt)}&imageUrl=${encodeURIComponent(imageUrl)}`;
+                        const nekolabsRes = await axios.get(nekolabsUrl, { timeout: 60000 });
+                        console.log('[MITI IMAGE DEBUG] NekoLabs response:', JSON.stringify(nekolabsRes.data));
+                        if (nekolabsRes.data?.success && nekolabsRes.data?.result) {
+                          imgAnalysis = nekolabsRes.data.result;
+                          console.log('[MITI IMAGE DEBUG] NekoLabs Claude success');
+                        }
                       } catch (e) {
-                        // Gemini failed, try OCR
+                        console.log('[MITI IMAGE DEBUG] NekoLabs Claude failed:', e.message);
+                      }
+
+                      // Fallback: Try Groq vision if NekoLabs failed
+                      if (!imgAnalysis) {
+                        try {
+                          console.log('[MITI IMAGE DEBUG] Trying Groq vision fallback...');
+                          const groqVisionRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                            method: 'POST',
+                            headers: {
+                              'Authorization': `Bearer ${global.groqApiKey}`,
+                              'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                              model: 'llama-3.2-90b-vision-preview',
+                              messages: [
+                                {
+                                  role: 'user',
+                                  content: [
+                                    { type: 'text', text: userPrompt },
+                                    { type: 'image_url', image_url: { url: imageUrl } }
+                                  ]
+                                }
+                              ],
+                              max_tokens: 1024
+                            })
+                          });
+                          const groqVisionData = await groqVisionRes.json();
+                          if (groqVisionData.choices?.[0]?.message?.content) {
+                            imgAnalysis = groqVisionData.choices[0].message.content;
+                            console.log('[MITI IMAGE DEBUG] Groq vision success');
+                          }
+                        } catch (e) {
+                          console.log('[MITI IMAGE DEBUG] Groq vision failed:', e.message);
+                        }
                       }
 
                       // Fallback: Use Tesseract.js for OCR (text in image)
                       if (!imgAnalysis) {
                         try {
+                          console.log('[MITI IMAGE DEBUG] Trying Tesseract OCR fallback...');
                           const Tesseract = require('tesseract.js');
                           const { data: { text: ocrText } } = await Tesseract.recognize(media, 'eng+ind', {
                             logger: () => { }
                           });
                           if (ocrText && ocrText.trim().length > 3) {
                             imgAnalysis = `Teks yang terdeteksi dalam gambar: "${ocrText.trim().substring(0, 1000)}"`;
+                            console.log('[MITI IMAGE DEBUG] Tesseract OCR success');
                           } else {
                             imgAnalysis = 'Gambar diterima (tidak ada teks yang terdeteksi)';
                           }
                         } catch (e) {
-                          // OCR failed
+                          console.log('[MITI IMAGE DEBUG] Tesseract OCR failed:', e.message);
                         }
                       }
 
@@ -24286,6 +24624,117 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                   }
                 } catch (e) {
                   console.error('Error processing image:', e);
+                }
+              }
+
+              // ========== PROCESS TEXT-ONLY EDIT REQUEST (tanpa gambar baru, pakai lastGenImage) ==========
+              if (!isUserImage && !isQuotedImage && userMessage && userMessage.trim().length > 0) {
+                // Cek apakah ada lastGenImage untuk user ini
+                if (!global.lastGenImage) global.lastGenImage = {};
+                const lastImage = global.lastGenImage[m.sender];
+
+                if (lastImage && lastImage.url) {
+                  // Cek apakah gambar masih fresh (kurang dari 30 menit)
+                  const imageAge = Date.now() - (lastImage.time || 0);
+                  const isImageFresh = imageAge < 30 * 60 * 1000; // 30 menit
+
+                  if (isImageFresh) {
+                    try {
+                      console.log('[MITI TEXT-EDIT DEBUG] Checking if user wants to edit previous image...');
+                      console.log('[MITI TEXT-EDIT DEBUG] User message:', userMessage);
+                      console.log('[MITI TEXT-EDIT DEBUG] Last image URL:', lastImage.url);
+
+                      const textEditSystemPrompt = `Kamu adalah Miti, asisten AI yang imut dan ramah. User sebelumnya punya gambar (dari generate/edit/pap sebelumnya) dan sekarang mengirim pesan teks.
+
+Tugas kamu:
+1. Tentukan apakah user meminta untuk MENGEDIT/MENGUBAH gambar sebelumnya (misalnya: "ubah jadi pink", "tambah topi", "ganti warnanya", "edit lagi", "coba yang lain")
+2. Jika YA (user minta edit), buat respons natural + prompt untuk image generation
+3. Jika TIDAK (user membahas hal lain/topik baru), jawab dengan "NOT_EDIT"
+
+Format jika user MINTA EDIT (gunakan separator |||):
+[respons natural dalam bahasa Indonesia, 1-2 kalimat, friendly]|||[prompt dalam bahasa Inggris untuk image generation]
+
+Contoh jika minta edit:
+"Oke aku ubah lagi ya~|||change to pink hair, same pose and expression"
+
+Jika user TIDAK minta edit atau topiknya berubah, HANYA balas:
+NOT_EDIT
+
+Contoh pesan yang MINTA EDIT: "ubah jadi biru", "coba warna lain", "tambahkan kacamata", "edit lagi dong", "ganti backgroundnya"
+Contoh pesan yang TIDAK minta edit: "makasih", "bagus", "apa kabar?", "ceritakan tentang...", topik baru apapun`;
+
+                      const textEditUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(userMessage)}&systemPrompt=${encodeURIComponent(textEditSystemPrompt)}`;
+                      const textEditRes = await axios.get(textEditUrl, { timeout: 30000 });
+                      console.log('[MITI TEXT-EDIT DEBUG] Validation response:', JSON.stringify(textEditRes.data));
+
+                      if (textEditRes.data?.success && textEditRes.data?.result) {
+                        const result = textEditRes.data.result.trim();
+
+                        if (result !== 'NOT_EDIT' && result.includes('|||')) {
+                          // User minta edit gambar sebelumnya
+                          const parts = result.split('|||');
+                          const naturalResponse = parts[0].trim();
+                          const enhancedPrompt = parts[1].trim();
+
+                          console.log('[MITI TEXT-EDIT DEBUG] Edit request detected!');
+                          console.log('[MITI TEXT-EDIT DEBUG] Natural Response:', naturalResponse);
+                          console.log('[MITI TEXT-EDIT DEBUG] Enhanced Prompt:', enhancedPrompt);
+
+                          // Kirim respons natural
+                          m.reply(naturalResponse);
+
+                          // Generate gambar dengan nano-banana menggunakan lastImage
+                          try {
+                            console.log('[MITI TEXT-EDIT DEBUG] Generating image with nano-banana...');
+                            const nekolabsImg2ImgUrl = `https://api.nekolabs.web.id/image-generation/nano-banana/v6?prompt=${encodeURIComponent(enhancedPrompt)}&imageUrl=${encodeURIComponent(lastImage.url)}`;
+                            console.log('[MITI TEXT-EDIT DEBUG] nano-banana URL:', nekolabsImg2ImgUrl);
+
+                            const imgRes = await axios.get(nekolabsImg2ImgUrl, { timeout: 120000 });
+                            console.log('[MITI TEXT-EDIT DEBUG] nano-banana response:', JSON.stringify(imgRes.data));
+
+                            if (imgRes.data?.success && imgRes.data?.result) {
+                              const resultImageUrl = imgRes.data.result;
+                              const imgData = await axios.get(resultImageUrl, { responseType: 'arraybuffer', timeout: 60000 });
+
+                              if (imgData.data && imgData.data.byteLength > 5000) {
+                                const imagePath = `./data/genimg_${Date.now()}.png`;
+                                fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+
+                                // Upload hasil untuk lastGenImage
+                                try {
+                                  const uploadedUrl = await uploadToPomf(Buffer.from(imgData.data));
+                                  if (uploadedUrl && uploadedUrl !== 'error') {
+                                    global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: enhancedPrompt, time: Date.now() };
+                                  }
+                                } catch (e) { }
+
+                                await aspir.sendMessage(m.chat, {
+                                  image: { url: imagePath },
+                                  caption: `✨ ${enhancedPrompt}`
+                                }, { quoted: m });
+
+                                safeUnlink(imagePath);
+                                console.log('[MITI TEXT-EDIT DEBUG] Image edit completed successfully');
+                              } else {
+                                m.reply('Gagal mengedit gambar. Coba lagi ya~');
+                              }
+                            } else {
+                              m.reply('Gagal mengedit gambar. API tidak merespons dengan benar.');
+                            }
+                          } catch (e) {
+                            console.log('[MITI TEXT-EDIT DEBUG] nano-banana failed:', e.message);
+                            m.reply('Gagal mengedit gambar: ' + e.message);
+                          }
+
+                          return; // Stop processing, image edit done
+                        } else {
+                          console.log('[MITI TEXT-EDIT DEBUG] Not an edit request, continue normal processing');
+                        }
+                      }
+                    } catch (e) {
+                      console.log('[MITI TEXT-EDIT DEBUG] Validation failed:', e.message);
+                    }
+                  }
                 }
               }
 
@@ -24451,64 +24900,37 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
               const generateMitiImage = async (prompt) => {
                 let imageBuffer = null;
                 let usedApi = null;
-                
+                const debugLogs = [];
+
                 // Simpelkan prompt untuk menghindari rate limit
                 const simplifiedPrompt = simplifyPrompt(prompt);
-                
-                // Rotasi key setiap request
-                const geminiApiKey = geminiImageKeys[global.geminiImageKeyIndex % geminiImageKeys.length];
-                global.geminiImageKeyIndex++;
+                debugLogs.push(`[MITI DEBUG] Prompt: ${simplifiedPrompt.substring(0, 100)}...`);
 
-                // METHOD 1: GEMINI BANANA (Gemini 2.0 Flash Image Generation) dengan retry
-                // Cek apakah masih dalam cooldown period (skip jika masih rate limited)
-                const now = Date.now();
-                if (now < global.geminiRateLimitUntil) {
-                  // Skip - masih cooldown
-                } else {
-                  
-                  // Coba maksimal 2x dengan key berbeda jika kena rate limit
-                  for (let attempt = 0; attempt < 2; attempt++) {
-                    try {
-                      const currentKey = geminiImageKeys[(global.geminiImageKeyIndex + attempt) % geminiImageKeys.length];
-                      
-                      const geminiRes = await axios.post(
-                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${currentKey}`,
-                        {
-                          contents: [{
-                            parts: [{ text: simplifiedPrompt }]
-                          }],
-                          generationConfig: {
-                            responseModalities: ["TEXT", "IMAGE"]
-                          }
-                        },
-                        { timeout: 120000, headers: { 'Content-Type': 'application/json' } }
-                      );
-                      
-                      if (geminiRes.data?.candidates?.[0]?.content?.parts) {
-                        for (const part of geminiRes.data.candidates[0].content.parts) {
-                          if (part.inlineData?.data) {
-                            imageBuffer = Buffer.from(part.inlineData.data, 'base64');
-                            usedApi = 'GEMINI_BANANA';
-                            break;
-                          }
-                        }
-                      }
-                      if (imageBuffer) break;
-                    } catch (e) {
-                      if (e.response?.status === 429) {
-                        global.geminiRateLimitUntil = Date.now() + 60000;
-                        if (attempt < 1) {
-                          await delay(2000);
-                          global.geminiImageKeyIndex++;
-                        }
-                      }
+                // METHOD 1: NEKOLABS FLUX PRO (Primary - untuk pap miti dan image generation)
+                try {
+                  debugLogs.push('[MITI DEBUG] Trying NEKOLABS_FLUX_PRO...');
+                  const startTime = Date.now();
+                  const nekolabsRes = await axios.get(`https://api.nekolabs.web.id/image-generation/flux/pro?prompt=${encodeURIComponent(simplifiedPrompt)}&ratio=1:1`, { timeout: 120000 });
+                  const responseTime = Date.now() - startTime;
+                  debugLogs.push(`[MITI DEBUG] NEKOLABS response in ${responseTime}ms: success=${nekolabsRes.data?.success}, hasResult=${!!nekolabsRes.data?.result}`);
+                  if (nekolabsRes.data?.success && nekolabsRes.data?.result) {
+                    const imgUrl = nekolabsRes.data.result;
+                    debugLogs.push(`[MITI DEBUG] NEKOLABS image URL: ${imgUrl}`);
+                    const imgData = await axios.get(imgUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                    if (imgData.data && imgData.data.byteLength > 1000) {
+                      imageBuffer = Buffer.from(imgData.data);
+                      usedApi = 'NEKOLABS_FLUX_PRO';
+                      debugLogs.push(`[MITI DEBUG] NEKOLABS SUCCESS! Image size: ${imageBuffer.length} bytes`);
                     }
                   }
+                } catch (e) {
+                  debugLogs.push(`[MITI DEBUG] NEKOLABS FAILED: ${e.message}`);
                 }
 
                 // METHOD 2: FLUX HuggingFace (FLUX.1-schnell) - Primary Fallback via InferenceClient
                 if (!imageBuffer) {
                   try {
+                    debugLogs.push('[MITI DEBUG] Trying FLUX_HF...');
                     const hfClient = new InferenceClient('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');
                     const hfImage = await hfClient.textToImage({
                       provider: 'nebius',
@@ -24520,19 +24942,26 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                       const arrayBuffer = await hfImage.arrayBuffer();
                       imageBuffer = Buffer.from(arrayBuffer);
                       usedApi = 'FLUX_HF';
+                      debugLogs.push(`[MITI DEBUG] FLUX_HF SUCCESS! Image size: ${imageBuffer.length} bytes`);
                     }
-                  } catch (e) {}
+                  } catch (e) {
+                    debugLogs.push(`[MITI DEBUG] FLUX_HF FAILED: ${e.message}`);
+                  }
                 }
 
                 // METHOD 3: FLUX Siputzx API - Secondary Fallback
                 if (!imageBuffer) {
                   try {
+                    debugLogs.push('[MITI DEBUG] Trying FLUX_SIPUT...');
                     const res = await axios.get(`https://api.siputzx.my.id/api/ai/flux?prompt=${encodeURIComponent(simplifiedPrompt)}`, { responseType: 'arraybuffer', timeout: 120000 });
                     if (res.data && res.data.byteLength > 1000) {
                       imageBuffer = Buffer.from(res.data);
                       usedApi = 'FLUX_SIPUT';
+                      debugLogs.push(`[MITI DEBUG] FLUX_SIPUT SUCCESS! Image size: ${imageBuffer.length} bytes`);
                     }
-                  } catch (e) {}
+                  } catch (e) {
+                    debugLogs.push(`[MITI DEBUG] FLUX_SIPUT FAILED: ${e.message}`);
+                  }
                 }
 
                 // METHOD 4: TEXT2IMG API
@@ -24544,7 +24973,7 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                       imageBuffer = Buffer.from(imgData.data);
                       usedApi = 'TEXT2IMG';
                     }
-                  } catch (e) {}
+                  } catch (e) { }
                 }
 
                 // METHOD 5: MAGICSTUDIO API
@@ -24555,7 +24984,7 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                       imageBuffer = Buffer.from(res.data);
                       usedApi = 'MAGICSTUDIO';
                     }
-                  } catch (e) {}
+                  } catch (e) { }
                 }
 
                 // METHOD 6: DEEPAI TEXT2IMG API
@@ -24567,7 +24996,7 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                       imageBuffer = Buffer.from(imgData.data);
                       usedApi = 'DEEPAI';
                     }
-                  } catch (e) {}
+                  } catch (e) { }
                 }
 
                 // METHOD 7: PRODIA API
@@ -24578,22 +25007,30 @@ ${nameInstruction} ${noActionText} ${contextInfo} Waktu: ${currentTime}, ${curre
                       imageBuffer = Buffer.from(res.data);
                       usedApi = 'PRODIA';
                     }
-                  } catch (e) {}
+                  } catch (e) { }
                 }
 
                 // METHOD 8: ANIMAGINE API (backup terakhir)
                 if (!imageBuffer) {
                   try {
+                    debugLogs.push('[MITI DEBUG] Trying ANIMAGINE...');
                     const res = await axios.get(`https://api.vreden.my.id/api/v1/artificial/animagine?prompt=${encodeURIComponent(prompt)}`, { timeout: 120000 });
                     if (res.data?.status && res.data?.result?.image?.results) {
                       const imgData = await axios.get(res.data.result.image.results, { responseType: 'arraybuffer', timeout: 60000 });
                       imageBuffer = Buffer.from(imgData.data);
                       usedApi = 'ANIMAGINE';
+                      debugLogs.push(`[MITI DEBUG] ANIMAGINE SUCCESS! Image size: ${imageBuffer.length} bytes`);
                     }
-                  } catch (e) {}
+                  } catch (e) {
+                    debugLogs.push(`[MITI DEBUG] ANIMAGINE FAILED: ${e.message}`);
+                  }
                 }
 
-                return imageBuffer;
+                // Print all debug logs to console
+                debugLogs.forEach(log => console.log(log));
+                console.log(`[MITI DEBUG] FINAL RESULT: usedApi=${usedApi}, hasImage=${!!imageBuffer}`);
+
+                return { imageBuffer, usedApi, debugLogs };
               };
 
               // Sistem untuk memahami perintah user secara natural tanpa trigger khusus
@@ -25019,7 +25456,7 @@ _.bukti_ (gambar + caption .bukti)`;
                       m.reply(mitiInitialResponses[Math.floor(Math.random() * mitiInitialResponses.length)]);
 
                       const enhancedPrompt = `${ctx.desc}, high quality, detailed, beautiful, masterpiece`;
-                      const imageBuffer = await generateMitiImage(enhancedPrompt);
+                      const { imageBuffer, usedApi } = await generateMitiImage(enhancedPrompt);
 
                       // Clear context
                       delete global.mitiImageContext[m.sender];
@@ -25033,7 +25470,7 @@ _.bukti_ (gambar + caption .bukti)`;
                         ];
                         await aspir.sendMessage(m.chat, {
                           image: imageBuffer,
-                          caption: mitiCaptions[Math.floor(Math.random() * mitiCaptions.length)]
+                          caption: `${mitiCaptions[Math.floor(Math.random() * mitiCaptions.length)]}\n\n_[DEBUG: ${usedApi}]_`
                         }, { quoted: m });
                       } else {
                         m.reply('Aduh gagal bikin gambarnya... Coba lagi nanti ya~ 🥺');
@@ -25068,7 +25505,7 @@ _.bukti_ (gambar + caption .bukti)`;
                   m.reply(mitiInitialResponses[Math.floor(Math.random() * mitiInitialResponses.length)]);
 
                   const enhancedPrompt = `${imageDesc}, high quality, detailed, beautiful, masterpiece`;
-                  const imageBuffer = await generateMitiImage(enhancedPrompt);
+                  const { imageBuffer, usedApi } = await generateMitiImage(enhancedPrompt);
 
                   if (imageBuffer) {
                     const mitiCaptions = [
@@ -25080,7 +25517,7 @@ _.bukti_ (gambar + caption .bukti)`;
                     ];
                     await aspir.sendMessage(m.chat, {
                       image: imageBuffer,
-                      caption: mitiCaptions[Math.floor(Math.random() * mitiCaptions.length)]
+                      caption: `${mitiCaptions[Math.floor(Math.random() * mitiCaptions.length)]}\n\n_[DEBUG: ${usedApi}]_`
                     }, { quoted: m });
                   } else {
                     m.reply('Aduh gagal bikin gambarnya... Coba lagi nanti ya~ 🥺');
@@ -25372,84 +25809,84 @@ _.bukti_ (gambar + caption .bukti)`;
                   // Setiap mood punya default pose, background, outfit yang SESUAI dengan mood
                   const moodVariations = [
                     // Level 0: Normal/Happy moods (1st request) - Ceria, senang difoto
-                    { 
-                      mood: 'playful', 
-                      expression: 'bright happy smile winking one eye playfully', 
+                    {
+                      mood: 'playful',
+                      expression: 'bright happy smile winking one eye playfully',
                       level: 0,
                       defaultPose: 'standing with peace sign near face, one leg slightly raised, energetic playful stance',
                       defaultBackground: 'colorful amusement park with ferris wheel, sunny bright day, fun atmosphere',
                       defaultOutfit: 'cute pink mini dress with white sneakers, casual trendy style'
                     },
-                    { 
-                      mood: 'warm', 
-                      expression: 'gentle warm smile soft loving eyes', 
+                    {
+                      mood: 'warm',
+                      expression: 'gentle warm smile soft loving eyes',
                       level: 0,
                       defaultPose: 'sitting by window holding warm drink, relaxed comfortable pose, legs crossed',
                       defaultBackground: 'cozy aesthetic cafe interior, warm golden hour sunlight through window, coffee shop vibes',
                       defaultOutfit: 'cream colored oversized knit sweater with blue jeans, cozy casual'
                     },
-                    { 
-                      mood: 'flirty', 
-                      expression: 'seductive wink biting lower lip slightly, confident flirty gaze', 
+                    {
+                      mood: 'flirty',
+                      expression: 'seductive wink biting lower lip slightly, confident flirty gaze',
                       level: 0,
                       defaultPose: 'leaning against wall one hand on hip, confident sexy pose, head tilted',
                       defaultBackground: 'luxury rooftop bar at night, city lights bokeh, romantic atmosphere',
                       defaultOutfit: 'elegant tight black mini dress with heels, glamorous night out look'
                     },
-                    { 
-                      mood: 'energetic', 
-                      expression: 'super excited wide smile showing teeth, sparkling happy eyes', 
+                    {
+                      mood: 'energetic',
+                      expression: 'super excited wide smile showing teeth, sparkling happy eyes',
                       level: 0,
                       defaultPose: 'jumping in the air with arms raised, dynamic action pose, full of energy',
                       defaultBackground: 'beautiful cherry blossom park in spring, pink petals falling, sunny day',
                       defaultOutfit: 'sporty crop top with high waist leggings and sneakers, athletic style'
                     },
                     // Level 1: Slightly annoyed (2nd request) - Mulai kesal tapi masih mau
-                    { 
-                      mood: 'tsundere', 
-                      expression: 'pouting lips with blush on cheeks, looking away annoyed but cute', 
+                    {
+                      mood: 'tsundere',
+                      expression: 'pouting lips with blush on cheeks, looking away annoyed but cute',
                       level: 1,
                       defaultPose: 'standing with arms crossed, looking sideways avoiding eye contact, tsundere stance',
                       defaultBackground: 'messy bedroom with unmade bed, casual home interior, natural daylight',
                       defaultOutfit: 'oversized purple hoodie barely covering shorts, messy hair, lazy home look'
                     },
-                    { 
-                      mood: 'shy', 
-                      expression: 'shy blushing face, eyes looking down, embarrassed but cute smile', 
+                    {
+                      mood: 'shy',
+                      expression: 'shy blushing face, eyes looking down, embarrassed but cute smile',
                       level: 1,
                       defaultPose: 'sitting on chair hugging knees, making herself small, shy defensive pose',
                       defaultBackground: 'quiet library corner with bookshelves, soft natural light, peaceful',
                       defaultOutfit: 'modest white blouse with long pleated skirt, innocent school girl style'
                     },
                     // Level 2: More annoyed (3rd request) - Kesal tapi masih difoto
-                    { 
-                      mood: 'embarrassed', 
-                      expression: 'extremely red blushing face, flustered panicked expression', 
+                    {
+                      mood: 'embarrassed',
+                      expression: 'extremely red blushing face, flustered panicked expression',
                       level: 2,
                       defaultPose: 'covering face with both hands peeking through fingers, embarrassed stance',
                       defaultBackground: 'simple bedroom with soft lighting, private intimate setting',
                       defaultOutfit: 'cute pajama set with shorts, just woke up messy look'
                     },
-                    { 
-                      mood: 'reluctant', 
-                      expression: 'unamused bored face, slight eye roll, forced half smile', 
+                    {
+                      mood: 'reluctant',
+                      expression: 'unamused bored face, slight eye roll, forced half smile',
                       level: 2,
                       defaultPose: 'sitting at desk chin resting on hand, slouching bored posture',
                       defaultBackground: 'messy study desk with books and laptop, late night dim lighting',
                       defaultOutfit: 'oversized band t-shirt with messy bun, tired student look'
                     },
                     // Level 3: Very annoyed (4th request) - Sangat kesal
-                    { 
-                      mood: 'annoyed', 
-                      expression: 'angry pouting with puffed cheeks, furrowed eyebrows, visibly irritated', 
+                    {
+                      mood: 'annoyed',
+                      expression: 'angry pouting with puffed cheeks, furrowed eyebrows, visibly irritated',
                       level: 3,
                       defaultPose: 'standing with arms tightly crossed, foot tapping, angry defensive stance',
                       defaultBackground: 'plain white wall, minimal boring background, harsh lighting',
                       defaultOutfit: 'wrinkled old t-shirt with sweatpants, messy unbrushed hair, dont care look'
                     },
-                    { 
-                      mood: 'tired', 
-                      expression: 'exhausted sleepy face, half closed droopy eyes, yawning', 
+                    {
+                      mood: 'tired',
+                      expression: 'exhausted sleepy face, half closed droopy eyes, yawning',
                       level: 3,
                       defaultPose: 'lying sprawled on bed face down, completely exhausted pose',
                       defaultBackground: 'dark bedroom at night, only phone screen light, messy bed sheets',
@@ -25477,7 +25914,7 @@ _.bukti_ (gambar + caption .bukti)`;
                   // Prioritaskan mood dengan level yang sesuai
                   const priorityMoods = moodVariations.filter(m => m.level === moodLevel);
                   let moodPool = priorityMoods.length > 0 ? priorityMoods : availableMoods;
-                  
+
                   // Fallback jika moodPool kosong, gunakan semua mood
                   if (!moodPool || moodPool.length === 0) {
                     moodPool = moodVariations;
@@ -25573,7 +26010,7 @@ Sekarang ekstrak dari pesan user di atas:`
                           userActivity = kegiatanMatch[1].trim();
                         }
                       }
-                    } catch (extractErr) {}
+                    } catch (extractErr) { }
                   }
 
                   // FULL BODY MITI PROMPT - Menampilkan seluruh badan, pose, dan background sesuai mood
@@ -25638,7 +26075,7 @@ Sekarang buat untuk mood "${selectedMood.mood}" dengan konteks di atas. Gaya tsu
                         dynamicCaption = captionMatch[1].trim();
                       }
                     }
-                  } catch (groqErr) {}
+                  } catch (groqErr) { }
 
                   // Fallback jika Groq gagal
                   if (!dynamicInitialMsg) {
@@ -25664,7 +26101,7 @@ Sekarang buat untuk mood "${selectedMood.mood}" dengan konteks di atas. Gaya tsu
 
                   m.reply(dynamicInitialMsg);
 
-                  const imageBuffer = await generateMitiImage(mitiPrompt);
+                  const { imageBuffer, usedApi } = await generateMitiImage(mitiPrompt);
 
                   if (imageBuffer && imageBuffer.length > 1000) {
                     // Simpan ke lib/tmp untuk menghindari EBUSY error di Windows Temp folder
@@ -25672,12 +26109,12 @@ Sekarang buat untuk mood "${selectedMood.mood}" dengan konteks di atas. Gaya tsu
                     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
                     const tmpImagePath = path.join(tmpDir, `pap_${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
                     fs.writeFileSync(tmpImagePath, imageBuffer);
-                    
+
                     await aspir.sendMessage(m.chat, {
                       image: { url: tmpImagePath },
-                      caption: `${dynamicCaption}\n\n_Jangan disebar ya, ini cuma buat kamu~ 🥺_`
+                      caption: `${dynamicCaption}\n\n_Jangan disebar ya, ini cuma buat kamu~ 🥺_\n\n_[DEBUG: ${usedApi}]_`
                     }, { quoted: m });
-                    
+
                     // Hapus file setelah terkirim dengan delay
                     safeUnlink(tmpImagePath);
                   } else {
@@ -26540,7 +26977,7 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                     m.reply(`Gagal membuat gambar: ${err.message}`);
                   }
                 } else if (logicCmd === 'img2img') {
-                  // Execute img2img logic directly
+                  // Execute img2img logic directly with Claude Sonnet 4 for prompt enhancement
                   if (!logicQuery) return m.reply(`Contoh: Reply gambar + ${prefix}img2img tambahkan topi merah`);
 
                   try {
@@ -26556,10 +26993,9 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                       return m.reply('⚠️ Kamu sudah mencapai batas 5x generate gambar hari ini. Coba lagi besok ya!');
                     }
 
-                    preact();
                     if (!global.lastGenImage) global.lastGenImage = {};
 
-                    let imagePrompt = logicQuery;
+                    let userRequest = logicQuery;
                     let sourceImageUrl = null;
 
                     // Cek quoted image
@@ -26568,80 +27004,119 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                       try {
                         const imgBuffer = await quotedMsg.download();
                         const uploadRes = await uploadToPomf(imgBuffer);
-                        if (uploadRes) sourceImageUrl = uploadRes;
-                      } catch (e) { }
+                        if (uploadRes && uploadRes !== 'error') sourceImageUrl = uploadRes;
+                      } catch (e) {
+                        console.log('[IMG2IMG-LOGIC DEBUG] Upload quoted image error:', e.message);
+                      }
                     }
 
                     // Fallback ke last generated image
                     if (!sourceImageUrl && global.lastGenImage[m.sender]) {
                       sourceImageUrl = global.lastGenImage[m.sender].url;
-                      const lastPrompt = global.lastGenImage[m.sender].prompt || '';
-                      imagePrompt = `${lastPrompt}, ${logicQuery}`;
                     }
 
                     if (!sourceImageUrl) {
                       return m.reply(`Reply ke gambar yang ingin diedit, atau buat gambar dulu dengan "${prefix}txt2img ..."`);
                     }
 
-                    m.reply('🎨 Sedang mengedit gambar, mohon tunggu...');
+                    console.log('[IMG2IMG-LOGIC DEBUG] Starting img2img process');
+                    console.log('[IMG2IMG-LOGIC DEBUG] User Request:', userRequest);
+                    console.log('[IMG2IMG-LOGIC DEBUG] Source Image URL:', sourceImageUrl);
 
-                    const pollinationsImg2ImgUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&image=${encodeURIComponent(sourceImageUrl)}`;
-                    const imgRes = await axios.get(pollinationsImg2ImgUrl, { timeout: 90000, responseType: 'arraybuffer' });
+                    // Step 1: Kirim ke Claude Sonnet 4 untuk menganalisis gambar, membuat respons natural, dan prompt
+                    let enhancedPrompt = userRequest;
+                    let naturalResponse = '🎨 Oke, aku lagi proses ya...';
+                    try {
+                      console.log('[IMG2IMG-LOGIC DEBUG] Asking Claude Sonnet 4 to analyze and create prompt...');
+                      const systemPrompt = `Kamu adalah Miti, asisten AI yang imut dan ramah. User mengirim gambar dan meminta kamu untuk mengeditnya.
 
-                    if (imgRes.headers['content-type']?.includes('image') && imgRes.data.length > 5000) {
-                      const imagePath = `./data/genimg_${Date.now()}.png`;
-                      fs.writeFileSync(imagePath, Buffer.from(imgRes.data));
+Tugas kamu:
+1. Analisis gambar yang dikirim
+2. Buat respons natural dan friendly dalam bahasa Indonesia yang menunjukkan kamu memahami permintaan user (1-2 kalimat)
+3. Buat prompt dalam bahasa Inggris untuk image generation
 
-                      try {
-                        const uploadedUrl = await uploadToPomf(Buffer.from(imgRes.data));
-                        if (uploadedUrl) global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: imagePrompt, time: Date.now() };
-                      } catch (e) { }
+Format respons HARUS seperti ini (gunakan separator |||):
+[respons natural]|||[prompt dalam bahasa Inggris]
 
-                      if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
-                      const remaining = isUserOwner ? '∞' : (5 - db.data.imageGenLimit[limitKey]);
+Contoh:
+"Wah gambar cewek cantik! Oke aku ubah rambutnya jadi pink ya~|||dye hair vibrant pink, same pose and expression, maintain face features"`;
 
-                      // Generate natural caption using Groq
-                      let naturalCaption = ` ${imagePrompt}`;
+                      const claudeUrl = `https://api.nekolabs.web.id/text-generation/claude/sonnet-4?text=${encodeURIComponent(userRequest)}&systemPrompt=${encodeURIComponent(systemPrompt)}&imageUrl=${encodeURIComponent(sourceImageUrl)}`;
 
-                      try {
-                        const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-                          method: 'POST',
-                          headers: {
-                            'Authorization': `Bearer ${global.groqApiKey}`,
-                            'Content-Type': 'application/json'
-                          },
-                          body: JSON.stringify({
-                            model: 'llama-3.1-8b-instant',
-                            messages: [
-                              { role: 'system', content: 'Kamu adalah asisten yang membantu membuat caption deskriptif untuk gambar yang diedit. Buat caption yang natural dan menarik dalam bahasa Indonesia.' },
-                              { role: 'user', content: `Deskripsikan gambar yang dihasilkan dari prompt "${imagePrompt}". Buat caption yang menarik dan natural dalam bahasa Indonesia.` }
-                            ],
-                            max_tokens: 200,
-                            temperature: 0.7
-                          })
-                        });
-                        const groqData = await groqRes.json();
-                        const groqCaption = groqData.choices?.[0]?.message?.content;
+                      const claudeRes = await axios.get(claudeUrl, { timeout: 60000 });
+                      console.log('[IMG2IMG-LOGIC DEBUG] Claude Response:', JSON.stringify(claudeRes.data));
 
-                        if (groqCaption) {
-                          naturalCaption = ` ${imagePrompt}`;
+                      if (claudeRes.data?.success && claudeRes.data?.result) {
+                        const result = claudeRes.data.result.trim();
+                        if (result.includes('|||')) {
+                          const parts = result.split('|||');
+                          naturalResponse = parts[0].trim();
+                          enhancedPrompt = parts[1].trim();
+                        } else {
+                          enhancedPrompt = result;
+                          naturalResponse = '🎨 Oke, aku proses permintaanmu ya~';
                         }
-                      } catch (captionErr) {
-                        console.log('[IMG2IMG GROQ CAPTION ERROR]', captionErr.message);
-                        // Use fallback caption if Groq fails
+                        console.log('[IMG2IMG-LOGIC DEBUG] Natural Response:', naturalResponse);
+                        console.log('[IMG2IMG-LOGIC DEBUG] Enhanced Prompt:', enhancedPrompt);
                       }
+                    } catch (e) {
+                      console.log('[IMG2IMG-LOGIC DEBUG] Claude failed, using fallback:', e.message);
+                      naturalResponse = '🎨 Oke, aku coba edit gambarnya ya~';
+                    }
 
-                      await aspir.sendMessage(m.chat, {
-                        image: { url: imagePath },
-                        caption: naturalCaption
-                      }, { quoted: m });
+                    // Kirim respons natural dari Claude
+                    m.reply(naturalResponse);
 
-                      safeUnlink(imagePath);
+                    // Step 2: Gunakan prompt hasil Claude + imageUrl ke nano-banana untuk generate gambar
+                    const nekolabsImg2ImgUrl = `https://api.nekolabs.web.id/image-generation/nano-banana/v6?prompt=${encodeURIComponent(enhancedPrompt)}&imageUrl=${encodeURIComponent(sourceImageUrl)}`;
+                    console.log('[IMG2IMG-LOGIC DEBUG] NekoLabs nano-banana URL:', nekolabsImg2ImgUrl);
+
+                    const imgRes = await axios.get(nekolabsImg2ImgUrl, { timeout: 120000 });
+                    console.log('[IMG2IMG-LOGIC DEBUG] nano-banana Response:', JSON.stringify(imgRes.data));
+
+                    if (imgRes.data?.success && imgRes.data?.result) {
+                      const resultImageUrl = imgRes.data.result;
+                      console.log('[IMG2IMG-LOGIC DEBUG] Result Image URL:', resultImageUrl);
+
+                      const imgData = await axios.get(resultImageUrl, { responseType: 'arraybuffer', timeout: 60000 });
+                      console.log('[IMG2IMG-LOGIC DEBUG] Image downloaded, size:', imgData.data?.byteLength || 0, 'bytes');
+
+                      if (imgData.data && imgData.data.byteLength > 5000) {
+                        const imagePath = `./data/genimg_${Date.now()}.png`;
+                        fs.writeFileSync(imagePath, Buffer.from(imgData.data));
+                        console.log('[IMG2IMG-LOGIC DEBUG] Image saved to:', imagePath);
+
+                        try {
+                          const uploadedUrl = await uploadToPomf(Buffer.from(imgData.data));
+                          console.log('[IMG2IMG-LOGIC DEBUG] Uploaded URL:', uploadedUrl);
+                          if (uploadedUrl && uploadedUrl !== 'error') global.lastGenImage[m.sender] = { url: uploadedUrl, prompt: enhancedPrompt, time: Date.now() };
+                        } catch (e) {
+                          console.log('[IMG2IMG-LOGIC DEBUG] Upload error:', e.message);
+                        }
+
+                        if (!isUserOwner) db.data.imageGenLimit[limitKey]++;
+
+                        let naturalCaption = `✨ ${enhancedPrompt}`;
+
+                        console.log('[IMG2IMG-LOGIC DEBUG] Sending image to chat');
+                        await aspir.sendMessage(m.chat, {
+                          image: { url: imagePath },
+                          caption: naturalCaption
+                        }, { quoted: m });
+
+                        safeUnlink(imagePath);
+                        console.log('[IMG2IMG-LOGIC DEBUG] Process completed successfully');
+                      } else {
+                        console.log('[IMG2IMG-LOGIC DEBUG] Image data too small or invalid');
+                        m.reply('Gagal mengedit gambar. Gambar hasil terlalu kecil.');
+                      }
                     } else {
-                      m.reply('Gagal mengedit gambar. Coba lagi.');
+                      console.log('[IMG2IMG-LOGIC DEBUG] API response failed - success:', imgRes.data?.success, 'result:', imgRes.data?.result);
+                      m.reply('Gagal mengedit gambar. API tidak merespons dengan benar.');
                     }
                   } catch (err) {
-                    console.error('[IMG2IMG ERROR]', err);
+                    console.error('[IMG2IMG-LOGIC ERROR]', err);
+                    console.log('[IMG2IMG-LOGIC DEBUG] Error details:', err.message, err.response?.data);
                     m.reply(`Gagal mengedit gambar: ${err.message}`);
                   }
                 } else if (logicCmd === 'websearch' || logicCmd === 'search' || logicCmd === 'google') {
@@ -26982,39 +27457,25 @@ Langsung jawab aja, tanpa kutip atau penjelasan.`;
                     m.reply(`Gagal membuat musik: ${err.message}`);
                   }
                 } else if (logicCmd === 'tts') {
-                  // Execute tts logic directly
+                  // Execute tts logic directly menggunakan NekoLabs TTS nova
                   if (!logicQuery) return m.reply(`Contoh: ${prefix}tts Halo, apa kabar?`);
 
                   try {
                     preact();
-                    const { EdgeTTS } = require('edge-tts-universal');
-
-                    const splitTextToChunks = (txt, maxLen = 300) => {
-                      const chunks = [];
-                      const sentences = txt.split(/(?<=[.!?।])\s+/);
-                      let current = '';
-                      for (const sentence of sentences) {
-                        if ((current + ' ' + sentence).length > maxLen && current) {
-                          chunks.push(current.trim());
-                          current = sentence;
-                        } else {
-                          current = current ? current + ' ' + sentence : sentence;
-                        }
-                      }
-                      if (current.trim()) chunks.push(current.trim());
-                      return chunks.length ? chunks : [txt.substring(0, maxLen)];
-                    };
-
-                    const chunks = splitTextToChunks(logicQuery);
-                    for (let i = 0; i < chunks.length; i++) {
-                      const audioPath = `./data/tts_${Date.now()}_${i}.mp3`;
-                      const tts = new EdgeTTS(chunks[i], 'id-ID-GadisNeural');
-                      const result = await tts.synthesize();
-                      const arrayBuffer = await result.audio.arrayBuffer();
-                      fs.writeFileSync(audioPath, Buffer.from(arrayBuffer));
-                      await aspir.sendMessage(m.chat, { audio: { url: audioPath }, mimetype: "audio/mpeg", ptt: true }, { quoted: i === 0 ? m : null });
-                      if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
-                      if (i < chunks.length - 1) await delay(500);
+                    console.log('[TTS LOGIC] Generating voice with NekoLabs nova...');
+                    
+                    const ttsUrl = `https://api.nekolabs.web.id/tools/tts/openai?text=${encodeURIComponent(logicQuery)}&voice=nova`;
+                    const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
+                    
+                    if (ttsRes.data?.success && ttsRes.data?.result) {
+                      await aspir.sendMessage(m.chat, {
+                        audio: { url: ttsRes.data.result },
+                        mimetype: 'audio/mpeg',
+                        ptt: true
+                      }, { quoted: m });
+                      console.log('[TTS LOGIC] Voice sent successfully');
+                    } else {
+                      m.reply('Gagal membuat audio. Coba lagi.');
                     }
                   } catch (err) {
                     console.error('[TTS ERROR]', err);
@@ -27344,68 +27805,117 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
                     // Process and send response directly right after receiving from Groq
                     const userText = (userMessage || '').toLowerCase();
 
-                    // Deteksi permintaan output dari user
-                    const requestVoice = [
-                      'jawab pake suara', 'jawab pakai suara', 'pake voice', 'pakai voice',
-                      'jawab voice', 'jawab pake voice', 'kirim suara', 'kirim voice',
-                      'balas pake suara', 'pake suara aja', 'voice aja', 'suara dong', 'bales pake suara',
-                      'make vn', 'mke vn', 'pake vn', 'pakai vn', 'kirim vn', 'vn dong', 'vn aja',
-                      'make suara', 'mke suara', 'ngomong dong', 'coba ngomong', 'bicara dong',
-                      'bales vn', 'balas vn', 'minta vn', 'pengen vn', 'mau vn', 'vn in',
-                      'voice dong', 'suara aja', 'pake audio', 'kirim audio', 'audio dong'
-                    ].some(kw => userText.includes(kw));
+                    // ========== VOICE CONVERSATION STATE ==========
+                    // Simpan state voice mode per user (berlaku 10 menit)
+                    if (!global.voiceConversation) global.voiceConversation = {};
+                    const voiceState = global.voiceConversation[m.sender];
+                    const voiceStateValid = voiceState && (Date.now() - voiceState.timestamp < 10 * 60 * 1000);
+                    const wasInVoiceMode = voiceStateValid && voiceState.mode === 'voice';
+                    
+                    // Cek apakah user reply ke VN dari Miti
+                    const isReplyToMitiVoice = m.quoted && m.quoted.mtype === 'audioMessage' && m.quoted.fromMe;
 
-                    const requestText = [
-                      'jawab pake teks', 'jawab text', 'pake text', 'kirim teks',
-                      'balas teks', 'text aja', 'teks dong', 'jangan suara', 'jangan voice',
-                      'jangan vn', 'text dong', 'ketik aja', 'tulis aja'
-                    ].some(kw => userText.includes(kw));
+                    // Deteksi permintaan output dari user menggunakan regex untuk fleksibilitas
+                    const voicePatterns = [
+                      /\b(jawab|balas|bales|respon|kirim|kasih|minta|pengen|mau|coba)\s*(pake|pakai|menggunakan|dengan|lewat)?\s*(vn|voice|suara|audio)\b/i,
+                      /\b(pake|pakai|menggunakan|dengan)\s*(vn|voice|suara|audio)\b/i,
+                      /\b(vn|voice|suara|audio)\s*(dong|aja|ya|yuk|in|kan)\b/i,
+                      /\b(ngomong|bicara|omong)\s*(dong|aja|ya|yuk)?\b/i
+                    ];
+                    const requestVoice = voicePatterns.some(pattern => pattern.test(userText));
 
-                    // Logic utama - gunakan isVoiceNote yang didefinisikan di awal handler
+                    const textPatterns = [
+                      /\b(jawab|balas|bales|respon|kirim)\s*(pake|pakai|menggunakan|dengan)?\s*(teks|text|ketikan|tulisan)\b/i,
+                      /\b(pake|pakai|menggunakan|dengan)\s*(teks|text)\b/i,
+                      /\b(teks|text)\s*(dong|aja|ya)\b/i,
+                      /\bjangan\s*(vn|voice|suara|audio)\b/i,
+                      /\b(ketik|tulis)\s*(aja|dong|ya)?\.?\b/i
+                    ];
+                    const requestText = textPatterns.some(pattern => pattern.test(userText));
+
+                    // Logic utama untuk voice/text response
                     let shouldReplyWithVoice = false;
 
-                    // isVoiceNote = isAudio (didefinisikan di line 23583)
-                    const userSentVoice = isVoiceNote || isUserVoice || type === 'audioMessage';
+                    // Deteksi apakah user kirim audio/voice note
+                    const userSentVoice = isAudio || type === 'audioMessage';
+                    
+                    // Debug log
+                    console.log('[MITI VOICE DEBUG] ===========================');
+                    console.log('[MITI VOICE DEBUG] userText:', userText);
+                    console.log('[MITI VOICE DEBUG] userSentVoice:', userSentVoice);
+                    console.log('[MITI VOICE DEBUG] wasInVoiceMode:', wasInVoiceMode);
+                    console.log('[MITI VOICE DEBUG] isReplyToMitiVoice:', isReplyToMitiVoice);
+                    console.log('[MITI VOICE DEBUG] requestVoice:', requestVoice);
+                    console.log('[MITI VOICE DEBUG] requestText:', requestText);
 
-                    if (userSentVoice) {
-                      // User kirim suara → default jawab suara, KECUALI minta teks
-                      shouldReplyWithVoice = !requestText;
+                    // Prioritas:
+                    // 1. User minta teks → jawab teks (reset voice mode)
+                    // 2. User minta voice → jawab voice (set voice mode)
+                    // 3. User kirim VN → jawab voice (set voice mode)
+                    // 4. User reply VN Miti → jawab voice (lanjut voice mode)
+                    // 5. Sebelumnya voice mode → lanjut voice
+                    // 6. Default → jawab teks
+                    
+                    if (requestText) {
+                      shouldReplyWithVoice = false;
+                      global.voiceConversation[m.sender] = { mode: 'text', timestamp: Date.now() };
+                      console.log('[MITI VOICE DEBUG] User requested TEXT, resetting voice mode');
+                    } else if (requestVoice) {
+                      shouldReplyWithVoice = true;
+                      console.log('[MITI VOICE DEBUG] User requested VOICE');
+                    } else if (userSentVoice) {
+                      shouldReplyWithVoice = true;
+                      console.log('[MITI VOICE DEBUG] User sent VOICE NOTE');
+                    } else if (isReplyToMitiVoice) {
+                      shouldReplyWithVoice = true;
+                      console.log('[MITI VOICE DEBUG] User replied to Miti VOICE');
+                    } else if (wasInVoiceMode) {
+                      shouldReplyWithVoice = true;
+                      console.log('[MITI VOICE DEBUG] Continuing VOICE MODE from previous');
                     } else {
-                      // User kirim teks → default jawab teks, KECUALI minta suara
-                      shouldReplyWithVoice = requestVoice;
+                      shouldReplyWithVoice = false;
+                      console.log('[MITI VOICE DEBUG] Default TEXT mode');
                     }
+                    
+                    console.log('[MITI VOICE DEBUG] FINAL shouldReplyWithVoice:', shouldReplyWithVoice);
+                    console.log('[MITI VOICE DEBUG] ===========================');
 
                     if (shouldReplyWithVoice) {
+                      // Update voice state
+                      global.voiceConversation[m.sender] = { mode: 'voice', timestamp: Date.now() };
                       try {
-                        const { EdgeTTS } = require('edge-tts-universal');
-
                         // Potong jawaban jika terlalu panjang untuk voice
                         let voiceText = groqResult;
                         if (groqResult.length > 500) {
                           voiceText = groqResult.substring(0, 480) + '... lanjut di teks ya!';
                         }
 
-                        const audioPath = `./data/miti_voice_${Date.now()}.mp3`;
-                        const tts = new EdgeTTS(voiceText, 'id-ID-GadisNeural');
-                        const result = await tts.synthesize();
-                        const arrayBuffer = await result.audio.arrayBuffer();
-                        fs.writeFileSync(audioPath, Buffer.from(arrayBuffer));
+                        // Gunakan NekoLabs TTS dengan voice nova
+                        console.log('[MITI VOICE] Generating voice with NekoLabs nova...');
+                        const ttsUrl = `https://api.nekolabs.web.id/tools/tts/openai?text=${encodeURIComponent(voiceText)}&voice=nova`;
+                        const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
+                        
+                        if (ttsRes.data?.success && ttsRes.data?.result) {
+                          // Kirim voice note dari URL langsung
+                          await aspir.sendMessage(m.chat, {
+                            audio: { url: ttsRes.data.result },
+                            mimetype: 'audio/mpeg',
+                            ptt: true
+                          }, { quoted: m });
+                          console.log('[MITI VOICE] Voice sent successfully');
 
-                        // Kirim voice note
-                        await aspir.sendMessage(m.chat, {
-                          audio: { url: audioPath },
-                          mimetype: 'audio/mpeg',
-                          ptt: true
-                        }, { quoted: m });
-
-                        // Kirim teks juga sebagai caption jika jawaban panjang
-                        if (groqResult.length > 500) {
-                          await delay(500);
+                          // Kirim teks juga jika jawaban panjang
+                          if (groqResult.length > 500) {
+                            await delay(500);
+                            m.reply(groqResult);
+                          }
+                        } else {
+                          // Fallback ke teks jika TTS gagal
+                          console.log('[MITI VOICE] TTS failed, sending text instead');
                           m.reply(groqResult);
                         }
-
-                        if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
                       } catch (voiceErr) {
+                        console.log('[MITI VOICE] Error:', voiceErr.message);
                         m.reply(groqResult);
                       }
                     } else {
