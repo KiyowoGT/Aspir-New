@@ -26,6 +26,51 @@ const { fromBuffer } = require('file-type')
 const { exec, execSync } = require('child_process')
 
 //==========================
+// Firebase Setup (pengganti MongoDB)
+const admin = require('firebase-admin')
+const firebaseKeyPath = path.join(__dirname, 'data', 'firebase-key.json')
+if (fs.existsSync(firebaseKeyPath) && !admin.apps.length) {
+  const serviceAccount = require('./data/firebase-key.json')
+  admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount)
+  })
+}
+const firestore = admin.apps.length ? admin.firestore() : null
+
+// Firebase Helper Functions
+const getFirestoreDoc = async (collection, docId) => {
+  if (!firestore) return null;
+  try {
+    const doc = await firestore.collection(collection).doc(docId).get();
+    return doc.exists ? doc.data() : null;
+  } catch (err) {
+    console.error(`[Firestore] Error getting ${collection}/${docId}:`, err.message);
+    return null;
+  }
+};
+
+const setFirestoreDoc = async (collection, docId, data, merge = true) => {
+  if (!firestore) return false;
+  try {
+    await firestore.collection(collection).doc(docId).set(data, { merge });
+    return true;
+  } catch (err) {
+    console.error(`[Firestore] Error setting ${collection}/${docId}:`, err.message);
+    return false;
+  }
+};
+
+const updateFirestoreDoc = async (collection, docId, data) => {
+  if (!firestore) return false;
+  try {
+    await firestore.collection(collection).doc(docId).update(data);
+    return true;
+  } catch (err) {
+    console.error(`[Firestore] Error updating ${collection}/${docId}:`, err.message);
+    return false;
+  }
+};
+//==========================
 
 // Helper function untuk safe delete file di Windows (menghindari EBUSY error)
 const safeUnlink = (filePath, retries = 3, delayMs = 500) => {
@@ -73,6 +118,7 @@ let sewa = JSON.parse(fs.readFileSync('./data/sewa.json'))
 
 const { keyURLBase64, decodedURL, ephoto, CarbonifyV1, CarbonifyV2, capcutdl, igdown, twiterdl, snapsave, GDriveDl, snapsavev2, mediafireDl, getMimeType, ssweb, tiktokSearchVideo, searchSpotifyTracks, pinterest, uploadToPomf, uploadToCdn, UploadFileUgu, toBase64, toOriginal, obfusc, deobfusc, toGhRaw, toGhOri, toFont, kapital, obfus1, obfus2, autoLevelUp, getprodukDariFile, simpenProduknya, getidProduk, cekProduknye, addprodukzz, delprodukzz, updprodukzz, getprodukdb, simpenSmTr, getSmTr, getTrId, cIdTrnya, saveTrnye, simpenDisc, getDisczz, addDisczz, persenDiskonnya, ngerestokk, bacaData, simpanData, buatPapan, lemparDadu, generateTanggaDanUlar, pindahPosisi, mulaiGame, joinGame, mainGame, hapusGame, cariIdGame, mainGameAuto, hapusGameAuto, getRewards, rapihin, rapihin2, audio2txt, ubahFps, detekFps, hdVideo, speedVideo, toFont2, luminAI, getUserContext, updateUserContext, updateRingkasan, incrementMsgCount, detectUserFacts, buildContextString } = require('./lib/general/scrape.js')
 const mitiMemory = require('./lib/general/mitiMemory.js')
+const Miti = require('./lib/miti') // Miti AI Assistant module
 const emotionalWisdom = require('./lib/general/emotionalWisdom.js')
 const { search } = require('yt-search')
 const { sticker5 } = require('./lib/general/sticker.js')
@@ -180,15 +226,12 @@ const aspir = async (aspir, m, chatUpdate, mek, store) => {
     const command = prefixx ? isCommand : isCommand2
 
     const pushname = m.pushName || "No Name"
-    const allowedGroupId = '120363179758438812@g.us';
-    const allowedBotNumber = '6288210545011@s.whatsapp.net';
-    // Grup khusus yang hanya boleh diakses oleh bot tertentu
-    const restrictedGroupId = '120363284334949229@g.us';
-    const restrictedBotNumber = '6285179657604@s.whatsapp.net';
+    const allowedGroupIds = ['120363179758438812@g.us', '120363284334949229@g.us'];
+    const allowedBotNumber = '6285179657604@s.whatsapp.net';
     const botNumber = await aspir.decodeJid(aspir.user.id)
 
-    // GLOBAL CHECK: Di grup restricted, hanya bot dengan nomor tertentu yang bisa respon
-    if (m.chat === restrictedGroupId && botNumber !== restrictedBotNumber) {
+    // GLOBAL CHECK: Di grup allowed, hanya bot dengan nomor tertentu yang bisa respon
+    if (allowedGroupIds.includes(m.chat) && botNumber !== allowedBotNumber) {
       return; // Bot lain tidak bisa merespon di grup ini
     }
     const bulan = moment.tz('Asia/Jakarta').format('DD/MMMM')
@@ -2209,7 +2252,7 @@ Hasil draw, tidak ada pemenang!`
       }, 2000)
     }
 
-    if (command && global.autoread) {
+    if (global.autoread) {
       const readkey = { remoteJid: m.chat, id: m.key.id, participant: m.isGroup ? m.key.participant : undefined }
       await aspir.readMessages([readkey]);
     }
@@ -2448,6 +2491,92 @@ Hasil draw, tidak ada pemenang!`
       }
     }
 
+    // ========== AUTO DOWNLOAD MEDIA SOSIAL (TANPA PREFIX) ==========
+    const socialMediaRegex = /(https?:\/\/)?(www\.)?(tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|instagram\.com|facebook\.com|fb\.watch|youtu\.be|youtube\.com|m\.youtube\.com)[^\s]*/gi
+    const detectedUrls = body.match(socialMediaRegex)
+
+    if (detectedUrls && detectedUrls.length > 0 && !isCmd) {
+      const urlToDownload = detectedUrls[0]
+
+      try {
+        await aspir.sendMessage(m.chat, { react: { text: "⏳", key: m.key } })
+
+        const apiUrl = `https://api.nekolabs.web.id/downloader/aio/v1?url=${encodeURIComponent(urlToDownload)}`
+        const response = await axios.get(apiUrl, { timeout: 30000 })
+
+        if (response.data && response.data.success && response.data.result) {
+          const result = response.data.result
+          const source = result.source || 'Unknown'
+          const title = result.title || 'Media Download'
+          const thumbnail = result.thumbnail || ''
+          const duration = result.duration ? `${Math.floor(result.duration / 60)}:${(result.duration % 60).toString().padStart(2, '0')}` : '-'
+          const medias = result.medias || []
+
+          if (medias.length === 0) {
+            await aspir.sendMessage(m.chat, { react: { text: "❌", key: m.key } })
+            return m.reply('Tidak dapat menemukan media untuk didownload.')
+          }
+
+          // Cari media dengan audio (video dengan audio) atau video kualitas terbaik
+          let selectedMedia = medias.find(media => media.is_audio === true && media.type === 'video')
+          if (!selectedMedia) {
+            // Cari video mp4 dengan kualitas tertinggi
+            selectedMedia = medias.filter(media => media.type === 'video' && media.ext === 'mp4')
+              .sort((a, b) => (b.height || 0) - (a.height || 0))[0]
+          }
+          if (!selectedMedia) {
+            // Fallback ke media pertama yang tersedia
+            selectedMedia = medias[0]
+          }
+
+          const mediaUrl = selectedMedia.url
+          const mediaType = selectedMedia.type
+          const quality = selectedMedia.quality || selectedMedia.label || '-'
+
+          const caption = `*AUTO DOWNLOAD - ${source.toUpperCase()}*\n\n` +
+            `📝 *Judul:* ${title}\n` +
+            `📺 *Sumber:* ${source}\n` +
+            `⏱️ *Durasi:* ${duration}\n` +
+            `📊 *Kualitas:* ${quality}\n\n` +
+            `_Powered by NekoLabs API_`
+
+          if (mediaType === 'video') {
+            await aspir.sendMessage(m.chat, {
+              video: { url: mediaUrl },
+              caption: caption,
+              mimetype: 'video/mp4'
+            }, { quoted: m })
+          } else if (mediaType === 'audio') {
+            await aspir.sendMessage(m.chat, {
+              audio: { url: mediaUrl },
+              mimetype: 'audio/mpeg',
+              ptt: false
+            }, { quoted: m })
+          } else if (mediaType === 'image') {
+            await aspir.sendMessage(m.chat, {
+              image: { url: mediaUrl },
+              caption: caption
+            }, { quoted: m })
+          } else {
+            await aspir.sendMessage(m.chat, {
+              document: { url: mediaUrl },
+              mimetype: getMimeType(selectedMedia.ext || 'mp4'),
+              fileName: `${title}.${selectedMedia.ext || 'mp4'}`,
+              caption: caption
+            }, { quoted: m })
+          }
+
+          await aspir.sendMessage(m.chat, { react: { text: "✅", key: m.key } })
+        } else {
+          await aspir.sendMessage(m.chat, { react: { text: "❌", key: m.key } })
+        }
+      } catch (err) {
+        console.error('Auto Download Error:', err.message)
+        await aspir.sendMessage(m.chat, { react: { text: "❌", key: m.key } })
+      }
+    }
+    // ========== END AUTO DOWNLOAD MEDIA SOSIAL ==========
+
     // Plugin handler - SEBELUM switch
     if (isCmd && command) {
       let pluginFound = false
@@ -2480,9 +2609,6 @@ Hasil draw, tidak ada pemenang!`
       case 'setpoint': {
         if (!isOwner) return;
 
-        const { MongoClient } = require('mongodb');
-        const mongoUri = global.mongoUri;
-
         let targetUser = null;
         let newPoints = parseInt(args[0]) || 0;
 
@@ -2497,7 +2623,6 @@ Hasil draw, tidak ada pemenang!`
           targetUser = args[0].replace(/[^0-9]/g, '') + '@s.whatsapp.net';
           newPoints = parseInt(args[1]) || 0;
         } else if (args[0]) {
-          // Self test: setpoint 5
           targetUser = m.sender;
           newPoints = parseInt(args[0]) || 0;
         }
@@ -2511,33 +2636,25 @@ Hasil draw, tidak ada pemenang!`
         if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
         global.mitiNgambekPoints[targetUser] = newPoints;
 
-        // Update MongoDB
-        let client;
+        // Update Firebase
         try {
-          client = new MongoClient(mongoUri);
-          await client.connect();
-          const db = client.db('myDatabase');
-          const collection = db.collection('mitiNgambekPoints');
-          await collection.updateOne(
-            { oderId: targetUser },
-            { $set: { oderId: targetUser, ngambekPoints: newPoints, lastUpdated: new Date() } },
-            { upsert: true }
-          );
+          if (firestore) {
+            const docId = targetUser.replace(/[^a-zA-Z0-9]/g, '_');
+            await firestore.collection('mitiNgambekPoints').doc(docId).set({
+              oderId: targetUser,
+              ngambekPoints: newPoints,
+              lastUpdated: new Date()
+            }, { merge: true });
+          }
           m.reply(`✅ Point ngambek @${targetUser.split('@')[0]} = *${newPoints}*`);
         } catch (err) {
-          // Tetap update cache meski MongoDB gagal
           m.reply(`✅ Point @${targetUser.split('@')[0]} = *${newPoints}* (cache only: ${err.message})`);
-        } finally {
-          if (client) await client.close();
         }
       }
         break
 
       case 'cekpoint': {
         if (!isOwner) return;
-
-        const { MongoClient } = require('mongodb');
-        const mongoUri = global.mongoUri;
 
         let targetUser = null;
 
@@ -2552,21 +2669,15 @@ Hasil draw, tidak ada pemenang!`
         if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
         let points = global.mitiNgambekPoints[targetUser];
 
-        // Jika tidak ada di cache, cek MongoDB
+        // Jika tidak ada di cache, cek Firestore
         if (points === undefined) {
-          let client;
           try {
-            client = new MongoClient(mongoUri);
-            await client.connect();
-            const db = client.db('myDatabase');
-            const collection = db.collection('mitiNgambekPoints');
-            const userData = await collection.findOne({ oderId: targetUser });
+            const docId = targetUser.replace(/[^a-zA-Z0-9]/g, '_');
+            const userData = await getFirestoreDoc('mitiNgambekPoints', docId);
             points = userData?.ngambekPoints || 0;
             global.mitiNgambekPoints[targetUser] = points;
           } catch (err) {
             points = 0;
-          } finally {
-            if (client) await client.close();
           }
         }
 
@@ -2696,9 +2807,6 @@ Hasil draw, tidak ada pemenang!`
         const traktirAdmin = '6285715838565@s.whatsapp.net';
         if (m.sender !== traktirAdmin) return;
 
-        const { MongoClient } = require('mongodb');
-        const mongoUri = global.mongoUri;
-
         // Format: .minpoint [jumlah] (reply pesan user atau quoted)
         // Atau: .minpoint [jumlah] [validationId]
         const jumlah = parseInt(args[0]) || 0;
@@ -2736,22 +2844,16 @@ Hasil draw, tidak ada pemenang!`
         if (!global.mitiNgambekPoints) global.mitiNgambekPoints = {};
         global.mitiNgambekPoints[targetSender] = newPoints;
 
-        // Update MongoDB
-        let client;
+        // Update Firestore
         try {
-          client = new MongoClient(mongoUri);
-          await client.connect();
-          const db = client.db('myDatabase');
-          const collection = db.collection('mitiNgambekPoints');
-          await collection.updateOne(
-            { oderId: targetSender },
-            { $set: { oderId: targetSender, ngambekPoints: newPoints, lastUpdated: new Date() } },
-            { upsert: true }
-          );
+          const docId = targetSender.replace(/[^a-zA-Z0-9]/g, '_');
+          await setFirestoreDoc('mitiNgambekPoints', docId, {
+            oderId: targetSender,
+            ngambekPoints: newPoints,
+            lastUpdated: new Date()
+          });
         } catch (err) {
           console.log('[MINPOINT DB ERROR]', err.message);
-        } finally {
-          if (client) await client.close();
         }
 
         // Cleanup
@@ -2812,7 +2914,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'joinrpg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -2825,7 +2927,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'leaverpg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -2851,7 +2953,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'mulai': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -2871,7 +2973,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'adventure': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -2926,7 +3028,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'inventory': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -2958,7 +3060,7 @@ Hasil draw, tidak ada pemenang!`
       case 'makan':
       case 'minum': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3004,7 +3106,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'craft': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3092,7 +3194,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'jual': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3140,7 +3242,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'beli': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3195,7 +3297,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'mining': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3249,7 +3351,7 @@ Hasil draw, tidak ada pemenang!`
 
       case 'mancing': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3313,7 +3415,7 @@ Hasil draw, tidak ada pemenang!`
       case 'menu':
       case 'menu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -3394,7 +3496,7 @@ Hasil draw, tidak ada pemenang!`
       case 'allmenu':
       case 'allmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4136,7 +4238,7 @@ Hasil draw, tidak ada pemenang!`
       case 'mainmenu':
       case 'mainmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4222,7 +4324,7 @@ Hasil draw, tidak ada pemenang!`
       case 'ownermenu':
       case 'ownermenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4358,7 +4460,7 @@ Hasil draw, tidak ada pemenang!`
       case 'groupmenu':
       case 'groupmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4452,7 +4554,7 @@ Hasil draw, tidak ada pemenang!`
       case 'gamesmenu':
       case 'gamesmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4533,7 +4635,7 @@ Hasil draw, tidak ada pemenang!`
       case 'storemenu':
       case 'storemenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4621,7 +4723,7 @@ Hasil draw, tidak ada pemenang!`
       case 'menfesmenu':
       case 'menfesmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4653,7 +4755,7 @@ aspir-v${version} Offc version`
       case 'cpanelmenu':
       case 'cpanelmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4697,7 +4799,7 @@ aspir-v${version} Offc version`
       case 'digitalocean':
       case 'digitalocean-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4733,7 +4835,7 @@ aspir-v${version} Offc version`
       case 'ngepushmenu':
       case 'ngepushmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4764,7 +4866,7 @@ aspir-v${version} Offc version`
       case 'topupmenu':
       case 'topupmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4796,7 +4898,7 @@ aspir-v${version} Offc version`
       case 'downloadmenu':
       case 'downloadmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4830,7 +4932,7 @@ aspir-v${version} Offc version`
       case 'chataimenu':
       case 'chataimenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4866,7 +4968,7 @@ aspir-v${version} Offc version`
       case 'searchmenu':
       case 'searchmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4908,7 +5010,7 @@ aspir-v${version} Offc version`
       case 'nsfwmenu':
       case 'nsfwmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -4970,7 +5072,7 @@ aspir-v${version} Offc version`
       case 'ephotomenu':
       case 'ephotomenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5020,7 +5122,7 @@ aspir-v${version} Offc version`
       case 'cecanmenu':
       case 'cecanmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5053,7 +5155,7 @@ aspir-v${version} Offc version`
       case 'coganmenu':
       case 'coganmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5091,7 +5193,7 @@ aspir-v${version} Offc version`
       case 'toolsmenu':
       case 'toolsmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5163,7 +5265,7 @@ aspir-v${version} Offc version`
       case 'voicemenu':
       case 'voicemenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5203,7 +5305,7 @@ aspir-v${version} Offc version`
       case 'funmenu':
       case 'funmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5235,7 +5337,7 @@ aspir-v${version} Offc version`
       case 'islammenu':
       case 'islammenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5263,7 +5365,7 @@ aspir-v${version} Offc version`
       case 'makermenu':
       case 'makermenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5297,7 +5399,7 @@ aspir-v${version} Offc version`
       case 'nokosmenu':
       case 'nokosmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5337,7 +5439,7 @@ aspir-v${version} Offc version`;
       case 'othersmenu':
       case 'othersmenu-v': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5397,7 +5499,7 @@ aspir-v${version} Offc version`
       case 'regis':
       case 'register': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5566,7 +5668,7 @@ aspir-v${version} Offc version`
       case 'unregis':
       case 'unregister': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5594,7 +5696,7 @@ aspir-v${version} Offc version`
       case 'cn':
       case 'nickname': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5610,7 +5712,7 @@ aspir-v${version} Offc version`
 
       case 'setmenu': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5630,7 +5732,7 @@ aspir-v${version} Offc version`
 
       case 'setallmenu': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5650,7 +5752,7 @@ aspir-v${version} Offc version`
 
       case 'prefix': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5673,7 +5775,7 @@ aspir-v${version} Offc version`
 
       case 'infome': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5725,7 +5827,7 @@ aspir-v${version} Offc version`
 
       case 'infobot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5751,7 +5853,7 @@ aspir-v${version} Offc version`
       case 'ch':
       case 'channel': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5765,7 +5867,7 @@ aspir-v${version} Offc version`
       case 'sc':
       case 'script': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5780,7 +5882,7 @@ aspir-v${version} Offc version`
       case 'cr':
       case 'credit': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5794,7 +5896,7 @@ aspir-v${version} Offc version`
 
       case 'gold': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5811,30 +5913,20 @@ Gold: ${cekGold(m.sender)}`)
       case 'cekpoint':
       case 'point': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
             return; // Mengakhiri eksekusi jika tidak diizinkan
           }
         }
-        // Import MongoDB dan koneksi database
-        const { MongoClient } = require('mongodb');
-        const uri = global.mongoUri;
-        const client = new MongoClient(uri);
-        const dbName = 'myDatabase'; // Nama database
-        const collectionName = 'userPoints'; // Nama koleksi
 
         try {
-          await client.connect();
-          const db = client.db(dbName);
-          const collection = db.collection(collectionName);
-
           // Ambil nomor pengguna
           const userNumber = m.sender.split('@')[0];
 
-          // Cari data pengguna
-          const user = await collection.findOne({ number: userNumber });
+          // Cari data pengguna dari Firestore
+          const user = await getFirestoreDoc('userPoints', userNumber);
 
           if (!user) {
             return m.reply("Data kamu tidak ditemukan. Silahkan lakukan deposit terlebih dahulu.");
@@ -5847,15 +5939,13 @@ Gold: ${cekGold(m.sender)}`)
         } catch (error) {
           console.error('Error:', error);
           m.reply('Terjadi kesalahan saat memeriksa saldo.');
-        } finally {
-          // await client.close(); // Tutup koneksi database
         }
       }
-        break;
+        break
 
       case 'saldo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5871,7 +5961,7 @@ Saldo: Rp. ${toRupiah(cekSaldo(m.sender))}`)
 
       case 'limit': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5887,7 +5977,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'cekgold': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5904,7 +5994,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'ceksaldo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5921,7 +6011,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'ceklimit': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5938,7 +6028,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'tfsaldo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5965,7 +6055,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'owner': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -5992,7 +6082,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'ping-v':
       case 'srvinfo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6061,7 +6151,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'runtime': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6074,7 +6164,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'payment': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6107,7 +6197,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'totalfeature':
       case 'totalfitur': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6121,7 +6211,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'request':
       case 'saran': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6149,7 +6239,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'cekrequest':
       case 'ceksaran': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6167,7 +6257,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'lapor':
       case 'report': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6195,7 +6285,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'balas':
       case 'reply': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6225,7 +6315,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'laporan':
       case 'reports': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6245,7 +6335,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'hapuslaporan':
       case 'delreports': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6262,7 +6352,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'ceklaporan':
       case 'cekreports': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6280,7 +6370,7 @@ Limit: ${cekLimit(m.sender)}`)
       case 'delete':
       case 'del': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6303,7 +6393,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'addcase': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6356,7 +6446,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'delcase': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6387,7 +6477,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'getcase': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6438,7 +6528,7 @@ Limit: ${cekLimit(m.sender)}`)
 
       case 'cekcase': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6500,7 +6590,7 @@ Ketik .getcase 1 ${caseName}`
 
       case 'listcase': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6518,7 +6608,7 @@ Ketik .getcase 1 ${caseName}`
       case 'addfunc':
       case 'addfunction': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6572,7 +6662,7 @@ Ketik .getcase 1 ${caseName}`
       case 'delfunc':
       case 'delfunction': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6628,7 +6718,7 @@ Ketik .getcase 1 ${caseName}`
       case 'getfunc':
       case 'getfunction': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6681,7 +6771,7 @@ Ketik .getcase 1 ${caseName}`
       case 'cekfunc':
       case 'cekfunction': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6743,7 +6833,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addlet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6796,7 +6886,7 @@ Ketik .getfunc ${functionName}`
 
       case 'dellet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6829,7 +6919,7 @@ Ketik .getfunc ${functionName}`
 
       case 'getlet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6887,7 +6977,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addconst': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6941,7 +7031,7 @@ Ketik .getfunc ${functionName}`
       case 'getdep':
       case 'getdepencendies': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -6993,7 +7083,7 @@ Ketik .getfunc ${functionName}`
       case 'gfl':
       case 'gantifile': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7038,7 +7128,7 @@ Ketik .getfunc ${functionName}`
       case 'sendcase':
       case 'sendfitur': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7092,7 +7182,7 @@ Ketik .getfunc ${functionName}`
 
       case 'backup': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7131,7 +7221,7 @@ Ketik .getfunc ${functionName}`
       case 'getsesi':
       case 'getsession': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7154,7 +7244,7 @@ Ketik .getfunc ${functionName}`
       case 'delsesi':
       case 'delsession': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7189,7 +7279,7 @@ Ketik .getfunc ${functionName}`
 
       case 'ambilsc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7226,7 +7316,7 @@ Ketik .getfunc ${functionName}`
 
       case 'sendsc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7267,7 +7357,7 @@ Ketik .getfunc ${functionName}`
       case 'addreseller':
       case 'addres': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7288,7 +7378,7 @@ Ketik .getfunc ${functionName}`
       case 'delreseller':
       case 'delres': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7308,7 +7398,7 @@ Ketik .getfunc ${functionName}`
       case 'listreseller':
       case 'listres': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7327,7 +7417,7 @@ Ketik .getfunc ${functionName}`
       case 'addprem':
       case 'addpremium': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7346,7 +7436,7 @@ Ketik .getfunc ${functionName}`
       case 'delprem':
       case 'delpremium': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7365,7 +7455,7 @@ Ketik .getfunc ${functionName}`
       case 'listprem':
       case 'listpremium': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7384,7 +7474,7 @@ Ketik .getfunc ${functionName}`
       case 'delown':
       case 'addowner': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7403,7 +7493,7 @@ Ketik .getfunc ${functionName}`
       case 'delown':
       case 'delowner': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7423,7 +7513,7 @@ Ketik .getfunc ${functionName}`
       case 'listowner':
       case 'listcreator': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7441,7 +7531,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addgold': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7458,7 +7548,7 @@ Ketik .getfunc ${functionName}`
 
       case 'mingold': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7477,7 +7567,7 @@ Ketik .getfunc ${functionName}`
         break
 
       case 'addpoint': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7488,12 +7578,6 @@ Ketik .getfunc ${functionName}`
         if (!isOwner) return onlyOwn(); // Periksa apakah pengguna adalah owner
         if (!text) return m.reply(`Contoh: ${command} 62xx 1000`);
 
-        const { MongoClient } = require('mongodb');
-        const uri = global.mongoUri;
-        const client = new MongoClient(uri);
-        const dbName = 'myDatabase';
-        const collectionName = 'userPoints';
-
         let targetNumber = args[0].replace(/[^0-9]/g, '');
         const amountToAdd = parseInt(args[1]);
 
@@ -7502,41 +7586,35 @@ Ketik .getfunc ${functionName}`
         }
 
         try {
-          await client.connect();
-          const db = client.db(dbName);
-          const collection = db.collection(collectionName);
-
-          // Cek apakah pengguna sudah ada
-          const user = await collection.findOne({ number: targetNumber });
+          // Get data dari Firestore
+          const user = await getFirestoreDoc('userPoints', targetNumber);
 
           if (user) {
-            // Jika pengguna ada, tambah saldo
-            await collection.updateOne(
-              { number: targetNumber },
-              { $inc: { balance: amountToAdd } }
-            );
+            // Update balance
+            const newBalance = (user.balance || 0) + amountToAdd;
+            await updateFirestoreDoc('userPoints', targetNumber, {
+              balance: newBalance
+            });
           } else {
-            // Jika pengguna belum ada, buat data baru
-            await collection.insertOne({
+            // Create new user
+            await setFirestoreDoc('userPoints', targetNumber, {
               number: targetNumber,
-              name: "Pengguna Baru", // Default name, bisa disesuaikan
+              name: "Pengguna Baru",
               balance: amountToAdd
             });
           }
 
-          m.reply(`*SUKSES ADD POINT*\nNomor: ${targetNumber}\nSaldo: Rp. ${toRupiah(amountToAdd)}`);
+          m.reply(`*SUKSES ADD POINT*\\nNomor: ${targetNumber}\\nSaldo: Rp. ${toRupiah(amountToAdd)}`);
         } catch (error) {
           console.error('Error:', error);
           m.reply('Terjadi kesalahan saat menambahkan saldo.');
-        } finally {
-          // await client.close();
         }
       }
         break;
 
       case 'minpoint': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7592,7 +7670,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addsaldo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7609,7 +7687,7 @@ Ketik .getfunc ${functionName}`
 
       case 'minsaldo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7629,7 +7707,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addlimit': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7646,7 +7724,7 @@ Ketik .getfunc ${functionName}`
 
       case 'minlimit': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7668,7 +7746,7 @@ Ketik .getfunc ${functionName}`
       case 'delsampah':
       case 'delsampah2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7712,7 +7790,7 @@ Ketik .getfunc ${functionName}`
       case 'clearsesi':
       case 'clearallsesi': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7741,7 +7819,7 @@ Ketik .getfunc ${functionName}`
 
       case 'getdb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7762,7 +7840,7 @@ Ketik .getfunc ${functionName}`
 
       case 'getfolder': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7802,7 +7880,7 @@ Ketik .getfunc ${functionName}`
 
       case 'getfile': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7833,7 +7911,7 @@ Ketik .getfunc ${functionName}`
 
       case 'getfile2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7874,7 +7952,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addfolder': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7903,7 +7981,7 @@ Ketik .getfunc ${functionName}`
 
       case 'addfile': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7935,7 +8013,7 @@ Ketik .getfunc ${functionName}`
 
       case 'delfolder': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -7971,7 +8049,7 @@ Ketik .getfunc ${functionName}`
 
       case 'delfile': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8002,7 +8080,7 @@ Ketik .getfunc ${functionName}`
 
       case 'sendfile': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8036,7 +8114,7 @@ Ketik .getfunc ${functionName}`
 
       case 'move': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8085,7 +8163,7 @@ Ketik .getfunc ${functionName}`
       case 'bcgc':
       case 'bcgrup': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8155,7 +8233,7 @@ Ketik .getfunc ${functionName}`
       case 'bcimg':
       case 'bcvid': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8263,7 +8341,7 @@ Ketik .getfunc ${functionName}`
 
       case 'adduserdb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8295,7 +8373,7 @@ Ketik .getfunc ${functionName}`
 
       case 'deluserdb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8313,7 +8391,7 @@ Ketik .getfunc ${functionName}`
       case 'block':
       case 'blok': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8331,7 +8409,7 @@ Ketik .getfunc ${functionName}`
       case 'unblock':
       case 'unblok': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8349,7 +8427,7 @@ Ketik .getfunc ${functionName}`
       case 'listblock':
       case 'listblok': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8365,7 +8443,7 @@ Ketik .getfunc ${functionName}`
       case 'publik':
       case 'public': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8381,7 +8459,7 @@ Ketik .getfunc ${functionName}`
       case 'self':
       case 'self': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8396,7 +8474,7 @@ Ketik .getfunc ${functionName}`
 
       case 'restart': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8423,7 +8501,7 @@ Ketik .getfunc ${functionName}`
       case 'join':
       case 'joingc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8445,7 +8523,7 @@ Ketik .getfunc ${functionName}`
 
       case 'setnamabot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8461,7 +8539,7 @@ Ketik .getfunc ${functionName}`
 
       case 'setbiobot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8477,7 +8555,7 @@ Ketik .getfunc ${functionName}`
 
       case 'setppbot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8498,7 +8576,7 @@ Ketik .getfunc ${functionName}`
 
       case 'delppbot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8513,7 +8591,7 @@ Ketik .getfunc ${functionName}`
 
       case 'autotyping': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8534,7 +8612,7 @@ Ketik .getfunc ${functionName}`
 
       case 'autoread': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8555,7 +8633,7 @@ Ketik .getfunc ${functionName}`
 
       case 'autobio': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8576,7 +8654,7 @@ Ketik .getfunc ${functionName}`
 
       case 'anticall': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8597,7 +8675,7 @@ Ketik .getfunc ${functionName}`
 
       case 'antispam': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8618,7 +8696,7 @@ Ketik .getfunc ${functionName}`
 
       case 'antibot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8639,7 +8717,7 @@ Ketik .getfunc ${functionName}`
 
       case 'ban': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8661,7 +8739,7 @@ Ketik .getfunc ${functionName}`
 
       case 'unban': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8682,7 +8760,7 @@ Ketik .getfunc ${functionName}`
 
       case 'listban': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8702,7 +8780,7 @@ Ketik .getfunc ${functionName}`
       case 'creategc':
       case 'creategrup': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8731,7 +8809,7 @@ Ketik .getfunc ${functionName}`
       case 'addexc':
       case 'addexcept': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8754,7 +8832,7 @@ Ketik .getfunc ${functionName}`
       case 'delexc':
       case 'delexcept': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8778,7 +8856,7 @@ Ketik .getfunc ${functionName}`
       case 'listexc':
       case 'listexcept': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8794,7 +8872,7 @@ Ketik .getfunc ${functionName}`
 
       case 'read': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8820,7 +8898,7 @@ Ketik .getfunc ${functionName}`
       case 'gh':
       case 'db': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8929,7 +9007,7 @@ List command di case ${command}:
 
       case 'add': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8952,7 +9030,7 @@ List command di case ${command}:
 
       case 'kick': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8975,7 +9053,7 @@ List command di case ${command}:
 
       case 'linkgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -8993,7 +9071,7 @@ List command di case ${command}:
 
       case 'revoke': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9012,7 +9090,7 @@ List command di case ${command}:
 
       case 'promote': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9029,7 +9107,7 @@ List command di case ${command}:
 
       case 'demote': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9047,7 +9125,7 @@ List command di case ${command}:
       case 'open':
       case 'buka': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9065,7 +9143,7 @@ List command di case ${command}:
       // case 'close':
       // case 'tutup': {
       //   // Cek apakah pesan berasal dari grup yang diizinkan
-      //   if (m.chat == allowedGroupId) {
+      //   if (allowedGroupIds.includes(m.chat)) {
       //     const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
       //     if (botNumber !== allowedBotNumber) {
       //       console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9082,7 +9160,7 @@ List command di case ${command}:
 
       case 'opentime': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9123,7 +9201,7 @@ List command di case ${command}:
 
       // case 'closetime': {
       //   // Cek apakah pesan berasal dari grup yang diizinkan
-      //   if (m.chat == allowedGroupId) {
+      //   if (allowedGroupIds.includes(m.chat)) {
       //     const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
       //     if (botNumber !== allowedBotNumber) {
       //       console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9173,7 +9251,7 @@ List command di case ${command}:
 
       case 'setdesk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9191,7 +9269,7 @@ List command di case ${command}:
 
       case 'setppgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9211,7 +9289,7 @@ List command di case ${command}:
 
       case 'delppgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9228,7 +9306,7 @@ List command di case ${command}:
 
       case 'getnamagc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9243,7 +9321,7 @@ List command di case ${command}:
 
       case 'getdeskgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9258,7 +9336,7 @@ List command di case ${command}:
 
       case 'getppgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9284,7 +9362,7 @@ List command di case ${command}:
 
       case 'getname': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9302,7 +9380,7 @@ List command di case ${command}:
 
       case 'getpp': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9332,7 +9410,7 @@ List command di case ${command}:
       case 'infogrup':
       case 'infogc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9369,7 +9447,7 @@ Grup ID: ${groupMetadata.id}`;
 
       case 'topglobal': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9421,7 +9499,7 @@ Grup ID: ${groupMetadata.id}`;
 
       case 'toplocal': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9474,7 +9552,7 @@ Grup ID: ${groupMetadata.id}`;
 
       case 'leavegc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9494,7 +9572,7 @@ Grup ID: ${groupMetadata.id}`;
       case 'q':
       case 'quoted': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9510,7 +9588,7 @@ Grup ID: ${groupMetadata.id}`;
 
       case 'antilink': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9536,7 +9614,7 @@ Grup ID: ${groupMetadata.id}`;
 
       case 'antilinkgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9681,7 +9759,7 @@ Grup ID: ${groupMetadata.id}`;
       case 'h':
       case 'hidetag': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9709,7 +9787,7 @@ Grup ID: ${groupMetadata.id}`;
 
       case 'tagall': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9736,7 +9814,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
 
       case 'totag': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9757,7 +9835,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
       case 'del2':
       case 'delete2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9782,7 +9860,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
       case 'banchat':
       case 'mute': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9804,7 +9882,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
 
       case 'afk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9823,7 +9901,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
       case 'listonline':
       case 'liston': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9843,7 +9921,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
 
       case 'utangga': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9860,7 +9938,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
 
       case 'join2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9875,7 +9953,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
 
       case 'lempar': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9889,7 +9967,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
 
       case 'delutg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9904,7 +9982,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
       case 'family100':
       case 'f100': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9946,7 +10024,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
       case 'suit':
       case 'suitpvp': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -9989,7 +10067,7 @@ Pesan: ${q ? q : 'Tidak ada'}\n\n`
       case 'ttc':
       case 'tictactoe': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10055,7 +10133,7 @@ Ketik .nyerah untuk menyerah`
       case 'delttc':
       case 'deltictactoe': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10072,7 +10150,7 @@ Ketik .nyerah untuk menyerah`
       case 'tebakbom':
       case 'petakbom': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10109,7 +10187,7 @@ Nyawa: ${petakbom[m.sender].nyawa.join("")}`);
 
       case 'delpetakbom': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10124,7 +10202,7 @@ Nyawa: ${petakbom[m.sender].nyawa.join("")}`);
 
       case 'casino': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10201,7 +10279,7 @@ Nyawa: ${petakbom[m.sender].nyawa.join("")}`);
 
       case 'delcasino': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10232,7 +10310,7 @@ Nyawa: ${petakbom[m.sender].nyawa.join("")}`);
       case 'ww':
       case 'werewolf': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10740,7 +10818,7 @@ Nyawa: ${petakbom[m.sender].nyawa.join("")}`);
 
       case 'wikwik': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10807,7 +10885,7 @@ Nyawa: ${petakbom[m.sender].nyawa.join("")}`);
       case 'ngojek':
       case 'ojek': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10908,7 +10986,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakgambar': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10945,7 +11023,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakkalimat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -10973,7 +11051,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakkata': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11001,7 +11079,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebaklirik': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11029,7 +11107,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakanime': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11065,7 +11143,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebaklagu': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11109,7 +11187,7 @@ Money: ${toRupiah(ong)}`
 
       case 'kuis': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11137,7 +11215,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakkimia': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11165,7 +11243,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakbendera': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11193,7 +11271,7 @@ Money: ${toRupiah(ong)}`
 
       case 'siapakahaku': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11221,7 +11299,7 @@ Money: ${toRupiah(ong)}`
 
       case 'asahotak': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11249,7 +11327,7 @@ Money: ${toRupiah(ong)}`
 
       case 'susunkata': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11277,7 +11355,7 @@ Money: ${toRupiah(ong)}`
 
       case 'caklontong': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11307,7 +11385,7 @@ Money: ${toRupiah(ong)}`
       case 'math':
       case 'kuismath': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11343,7 +11421,7 @@ Money: ${toRupiah(ong)}`
 
       case 'tebakgame': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11373,7 +11451,7 @@ Money: ${toRupiah(ong)}`
 
       case 'slot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11437,7 +11515,7 @@ ${WinOrLose}`.trim(),)
 
       case 'nyerah': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11674,7 +11752,7 @@ ${WinOrLose}`.trim(),)
 
       case 'tambah': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11695,7 +11773,7 @@ ${WinOrLose}`.trim(),)
 
       case 'kurang': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11716,7 +11794,7 @@ ${WinOrLose}`.trim(),)
 
       case 'kali': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11737,7 +11815,7 @@ ${WinOrLose}`.trim(),)
 
       case 'bagi': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11759,7 +11837,7 @@ ${WinOrLose}`.trim(),)
       case 'buygold':
       case 'topupg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11789,7 +11867,7 @@ ${WinOrLose}`.trim(),)
       case 'buysaldo':
       case 'topups': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11818,7 +11896,7 @@ ${WinOrLose}`.trim(),)
 
       case 'buy1gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -11982,7 +12060,7 @@ Sisanya dikirim lewat PC`)
 
       case 'buy2gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12146,7 +12224,7 @@ Sisanya dikirim lewat PC`)
 
       case 'buy3gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12310,7 +12388,7 @@ Sisanya dikirim lewat PC`)
 
       case 'buy4gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12474,7 +12552,7 @@ Sisanya dikirim lewat PC`)
 
       case 'buy5gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12638,7 +12716,7 @@ Sisanya dikirim lewat PC`)
 
       case 'list': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12716,7 +12794,7 @@ Sisanya dikirim lewat PC`)
 
       case 'addsewa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12737,7 +12815,7 @@ Sisanya dikirim lewat PC`)
 
       case 'delsewa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12756,7 +12834,7 @@ Sisanya dikirim lewat PC`)
       case 'checksewa':
       case 'ceksewa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12773,7 +12851,7 @@ Sisanya dikirim lewat PC`)
 
       case 'listsewa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12802,7 +12880,7 @@ Sisanya dikirim lewat PC`)
 
       case 'addproduk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12829,7 +12907,7 @@ Sisanya dikirim lewat PC`)
 
       case 'delproduk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12854,7 +12932,7 @@ Sisanya dikirim lewat PC`)
 
       case 'updateproduk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12881,7 +12959,7 @@ Sisanya dikirim lewat PC`)
 
       case 'listproduk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12910,7 +12988,7 @@ Sisanya dikirim lewat PC`)
 
       case 'diskon': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12938,7 +13016,7 @@ Sisanya dikirim lewat PC`)
 
       case 'restok': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -12963,7 +13041,7 @@ Sisanya dikirim lewat PC`)
 
       case 'beliproduk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13016,7 +13094,7 @@ ${prefix}cancel ${transactionId}
 
       case 'confirm': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13041,7 +13119,7 @@ ${prefix}cancel ${transactionId}
 
       case 'cancel': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13073,7 +13151,7 @@ ${prefix}cancel ${transactionId}
 
       case 'thistory': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13116,7 +13194,7 @@ ${prefix}cancel ${transactionId}
         if (!isOwner && !isReseller) return onlyOr();
 
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13249,7 +13327,7 @@ ${prefix}cancel ${transactionId}
       case 'anonymous':
       case 'anonymouschat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13264,7 +13342,7 @@ ${prefix}cancel ${transactionId}
       case 'start':
       case 'mulai': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13307,7 +13385,7 @@ ${prefix}cancel ${transactionId}
       case 'leave':
       case 'keluar': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13334,7 +13412,7 @@ ${prefix}cancel ${transactionId}
       case 'next':
       case 'lanjut': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13381,7 +13459,7 @@ ${prefix}cancel ${transactionId}
       case 'confess':
       case 'menfess': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13418,7 +13496,7 @@ ${prefix}cancel ${transactionId}
       case 'balasconfess':
       case 'balasmenfess': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13443,7 +13521,7 @@ ${prefix}cancel ${transactionId}
       case 'tolakconfess':
       case 'tolakmenfess': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13465,7 +13543,7 @@ ${prefix}cancel ${transactionId}
       case 'stopconfess':
       case 'stopmenfess': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13486,7 +13564,7 @@ ${prefix}cancel ${transactionId}
 
       case 'listserver': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13538,7 +13616,7 @@ ${prefix}cancel ${transactionId}
 
       case 'delserver': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13566,7 +13644,7 @@ ${prefix}cancel ${transactionId}
 
       case 'listuser': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13607,7 +13685,7 @@ ${prefix}cancel ${transactionId}
 
       case 'deluser': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13635,7 +13713,7 @@ ${prefix}cancel ${transactionId}
 
       case 'addadmin': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13695,7 +13773,7 @@ Simpan data admin panel baik-baik`
 
       case 'deladmin': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13739,7 +13817,7 @@ Simpan data admin panel baik-baik`
 
       case 'listadmin': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13782,7 +13860,7 @@ Simpan data admin panel baik-baik`
 
       case 'cpanel': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -13993,7 +14071,7 @@ Simpan data admin panel baik-baik`
 
       case '1gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14114,7 +14192,7 @@ ke nomer target`)
 
       case '2gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14235,7 +14313,7 @@ ke nomer target`)
 
       case '3gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14356,7 +14434,7 @@ ke nomer target`)
 
       case '4gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14477,7 +14555,7 @@ ke nomer target`)
 
       case '5gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14598,7 +14676,7 @@ ke nomer target`)
 
       case '6gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14719,7 +14797,7 @@ ke nomer target`)
 
       case '7gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14840,7 +14918,7 @@ ke nomer target`)
 
       case '8gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -14961,7 +15039,7 @@ ke nomer target`)
 
       case '9gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15082,7 +15160,7 @@ ke nomer target`)
 
       case '10gb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15203,7 +15281,7 @@ ke nomer target`)
 
       case 'unli': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15324,7 +15402,7 @@ ke nomer target`)
 
       case 'suspend': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15352,7 +15430,7 @@ ke nomer target`)
 
       case 'unsuspend': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15380,7 +15458,7 @@ ke nomer target`)
 
       case 'reinstall': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15410,7 +15488,7 @@ ke nomer target`)
       case 'stopsrv':
       case 'restartsrv': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15444,7 +15522,7 @@ ke nomer target`)
 
       case 'sisadroplet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15503,7 +15581,7 @@ Total droplet terpakai: ${dropletInfo.totalDroplets}`);
 
       case 'deldroplet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15540,7 +15618,7 @@ Total droplet terpakai: ${dropletInfo.totalDroplets}`);
 
       case 'cekdroplet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15611,7 +15689,7 @@ Status: ${info.status}`;
 
       case 'listdroplet': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15669,7 +15747,7 @@ Status: ${droplet.status}\n`;
 
       case 'vps1g1c': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15753,7 +15831,7 @@ chpasswd: { expire: False }`;
 
       case 'vps2g1c': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15837,7 +15915,7 @@ chpasswd: { expire: False }`;
 
       case 'vps2g2c': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -15921,7 +15999,7 @@ chpasswd: { expire: False }`;
 
       case 'vps4g2c': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16005,7 +16083,7 @@ chpasswd: { expire: False }`;
 
       case 'vps8g4c': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16087,7 +16165,7 @@ chpasswd: { expire: False }`;
 
       case 'turnon': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16125,7 +16203,7 @@ chpasswd: { expire: False }`;
 
       case 'turnoff': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16164,7 +16242,7 @@ chpasswd: { expire: False }`;
 
       case 'restartvps': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16213,7 +16291,7 @@ chpasswd: { expire: False }`;
 
       case 'rebuild': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16278,7 +16356,7 @@ SYSTEM IMAGE: ${droplet.image.slug}`;
 
       case 'sendvps': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16321,7 +16399,7 @@ Melanggar? garansi angus! `
 
       case 'pushkontak': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16349,7 +16427,7 @@ Melanggar? garansi angus! `
 
       case 'pushkontak2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16382,7 +16460,7 @@ Melanggar? garansi angus! `
 
       case 'pushkontakid': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16452,7 +16530,7 @@ Melanggar? garansi angus! `
 
       case 'pushkontakgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16523,7 +16601,7 @@ Melanggar? garansi angus! `
 
       case 'pushkontakidjd': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16561,7 +16639,7 @@ Melanggar? garansi angus! `
 
       case 'pushkontakgcjd': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16598,7 +16676,7 @@ Melanggar? garansi angus! `
 
       case 'savecontact': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16649,7 +16727,7 @@ Melanggar? garansi angus! `
 
       case 'savecontact2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16702,7 +16780,7 @@ Melanggar? garansi angus! `
 
       case 'save': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16743,7 +16821,7 @@ Melanggar? garansi angus! `
 
       case 'cekidgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16765,7 +16843,7 @@ Melanggar? garansi angus! `
 
       case 'listgc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16793,7 +16871,7 @@ Melanggar? garansi angus! `
       case 'getprofil':
       case 'ceksaldoa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16822,7 +16900,7 @@ Melanggar? garansi angus! `
 
       case 'cekip': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16831,7 +16909,7 @@ Melanggar? garansi angus! `
         }
         if (!isCreator) return onlyCreator()
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16857,7 +16935,7 @@ Melanggar? garansi angus! `
       case 'deposit':
       case 'isipoint': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -16995,7 +17073,7 @@ Melanggar? garansi angus! `
 
       case 'cekstatus': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17044,7 +17122,7 @@ Melanggar? garansi angus! `
       case 'dcacel':
       case 'dbatal': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17083,7 +17161,7 @@ Melanggar? garansi angus! `
 
       case 'cairkan': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17295,7 +17373,7 @@ Melanggar? garansi angus! `
 
       case 'danas': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17374,7 +17452,7 @@ Melanggar? garansi angus! `
       case 'mfdl':
       case 'mediafire': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17425,7 +17503,7 @@ Melanggar? garansi angus! `
       case 'ttdl':
       case 'tiktok': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17434,7 +17512,7 @@ Melanggar? garansi angus! `
         }
         try {
           // Cek apakah pesan berasal dari grup yang diizinkan
-          if (m.chat == allowedGroupId) {
+          if (allowedGroupIds.includes(m.chat)) {
             const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
             if (botNumber !== allowedBotNumber) {
               console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17537,7 +17615,7 @@ Melanggar? garansi angus! `
       case 'igdl':
       case 'instagram': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17598,7 +17676,7 @@ Melanggar? garansi angus! `
       case 'twdl':
       case 'twitter': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17626,7 +17704,7 @@ Melanggar? garansi angus! `
       case 'ccdl':
       case 'capcut': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17672,7 +17750,7 @@ Melanggar? garansi angus! `
 
       case 'spotify': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17704,7 +17782,7 @@ Melanggar? garansi angus! `
       case 'gddl':
       case 'gdrive': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17739,7 +17817,7 @@ Melanggar? garansi angus! `
 
       case 'tinyurl': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17762,7 +17840,7 @@ Melanggar? garansi angus! `
       case 'git':
       case 'gitclone': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17796,7 +17874,7 @@ Melanggar? garansi angus! `
 
       case 'happymod': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17823,7 +17901,7 @@ Melanggar? garansi angus! `
       case 'xvideodl':
       case 'xvidl': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17846,7 +17924,7 @@ Melanggar? garansi angus! `
       case 'xnxxdl':
       case 'xnxdl': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17872,7 +17950,7 @@ Melanggar? garansi angus! `
       case 'chatgpt':
       case 'aspirai': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             m.reply('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17898,7 +17976,7 @@ Melanggar? garansi angus! `
       case 'chatgpt2':
       case 'aspirai2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17924,7 +18002,7 @@ Melanggar? garansi angus! `
       case 'tomas':
       case 'thomas': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17951,7 +18029,7 @@ Melanggar? garansi angus! `
       case 'dam':
       case 'adam': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -17977,7 +18055,7 @@ Melanggar? garansi angus! `
       case 'simi':
       case 'simisimi': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18024,7 +18102,7 @@ Melanggar? garansi angus! `
 
       case 'gem': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18154,7 +18232,7 @@ Melanggar? garansi angus! `
       case 'gpt':
       case 'gptpro': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18176,7 +18254,7 @@ Melanggar? garansi angus! `
 
       case 'aspira': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18202,7 +18280,7 @@ Melanggar? garansi angus! `
 
       case 'gptgo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18223,7 +18301,7 @@ Melanggar? garansi angus! `
       case 'playstore':
       case 'pstore': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18249,7 +18327,7 @@ Melanggar? garansi angus! `
 
       case 'google': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18281,7 +18359,7 @@ Melanggar? garansi angus! `
 
       case 'gimage': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18344,7 +18422,7 @@ Melanggar? garansi angus! `
       case 'yts':
       case 'ytsearch': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18379,7 +18457,7 @@ Melanggar? garansi angus! `
         const { Ytdl } = require('./lib/general/scrape');
 
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18452,7 +18530,7 @@ Melanggar? garansi angus! `
         const { Ytdl } = require('./lib/general/scrape');
 
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18498,7 +18576,7 @@ Melanggar? garansi angus! `
         const { Ytdl } = require('./lib/general/scrape');
 
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18541,7 +18619,7 @@ Melanggar? garansi angus! `
       case 'ttsearch':
       case 'tiktoksearch': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18574,7 +18652,7 @@ Melanggar? garansi angus! `
 
       case 'ttget': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18641,7 +18719,7 @@ Melanggar? garansi angus! `
       case 'spotifys':
       case 'spotifysearch': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18752,7 +18830,7 @@ Melanggar? garansi angus! `
 
       case 'news': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18789,7 +18867,7 @@ Melanggar? garansi angus! `
 
       case 'wiki': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18826,7 +18904,7 @@ Melanggar? garansi angus! `
       case 'npms':
       case 'npmsearch': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18848,7 +18926,7 @@ Melanggar? garansi angus! `
 
       case 'kodepos': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18883,7 +18961,7 @@ Melanggar? garansi angus! `
       case 'xvideos':
       case 'xvidsearch': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18916,7 +18994,7 @@ Melanggar? garansi angus! `
       case 'xnxxs':
       case 'xnxxsearch': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18944,7 +19022,7 @@ Melanggar? garansi angus! `
       case 'gempa':
       case 'infogempa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -18979,7 +19057,7 @@ Melanggar? garansi angus! `
 
       case 'nsfw': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19045,7 +19123,7 @@ Melanggar? garansi angus! `
       case 'lewdneko':
       case 'cum': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19131,7 +19209,7 @@ Melanggar? garansi angus! `
       case 'galaxystyle':
       case 'lighteffects': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19196,7 +19274,7 @@ Melanggar? garansi angus! `
       case 'rose':
       case 'ryujin': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19225,7 +19303,7 @@ Melanggar? garansi angus! `
       case 'thailand':
       case 'china': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19280,7 +19358,7 @@ Melanggar? garansi angus! `
       case 'dohkyungsoo':
       case 'baekhyung': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19303,7 +19381,7 @@ Melanggar? garansi angus! `
       case 'to64':
       case 'tobase64': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19319,7 +19397,7 @@ Melanggar? garansi angus! `
       case 'toutf':
       case 'toori': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19337,7 +19415,7 @@ Melanggar? garansi angus! `
       case 'obfus':
       case 'obfuscate': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19383,7 +19461,7 @@ Melanggar? garansi angus! `
       case 'obfus2':
       case 'obfuscate2': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19428,7 +19506,7 @@ Melanggar? garansi angus! `
       case 'decrypt':
       case 'deobfus': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19445,7 +19523,7 @@ Melanggar? garansi angus! `
       case 'raw':
       case 'toraw': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19462,7 +19540,7 @@ Melanggar? garansi angus! `
       case 'togh':
       case 'togithub': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19478,7 +19556,7 @@ Melanggar? garansi angus! `
 
       case 'nuliskanan': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19505,7 +19583,7 @@ Melanggar? garansi angus! `
 
       case 'nuliskiri': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19532,7 +19610,7 @@ Melanggar? garansi angus! `
 
       case 'foliokanan': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19559,7 +19637,7 @@ Melanggar? garansi angus! `
 
       case 'foliokiri': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19586,7 +19664,7 @@ Melanggar? garansi angus! `
 
       case 'beauty': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19629,7 +19707,7 @@ Melanggar? garansi angus! `
 
       case 'flatten': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19672,7 +19750,7 @@ Melanggar? garansi angus! `
 
       case 'cfps': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19711,7 +19789,7 @@ Melanggar? garansi angus! `
 
       case 'setspeed': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19749,7 +19827,7 @@ Melanggar? garansi angus! `
 
       case 'totxt': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19771,7 +19849,7 @@ Melanggar? garansi angus! `
 
       case 'get': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19845,7 +19923,7 @@ Melanggar? garansi angus! `
 
       case 'ocr': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19893,7 +19971,7 @@ Melanggar? garansi angus! `
       case 'karaoke':
       case 'chipmunk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19952,7 +20030,7 @@ Melanggar? garansi angus! `
 
       case 'apakah': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19968,7 +20046,7 @@ Melanggar? garansi angus! `
 
       case 'bisakah': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -19984,7 +20062,7 @@ Melanggar? garansi angus! `
 
       case 'kapankah': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20011,7 +20089,7 @@ Melanggar? garansi angus! `
 
       case 'cekganteng': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20030,7 +20108,7 @@ Melanggar? garansi angus! `
 
       case 'cekcantik': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20049,7 +20127,7 @@ Melanggar? garansi angus! `
 
       case 'cekgay': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20068,7 +20146,7 @@ Melanggar? garansi angus! `
 
       case 'ceklesbi': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20088,7 +20166,7 @@ Melanggar? garansi angus! `
       case 'sifat':
       case 'ceksifat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20123,7 +20201,7 @@ Melanggar? garansi angus! `
       case 'cekhoby':
       case 'cekhobby': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20160,7 +20238,7 @@ Melanggar? garansi angus! `
       case 'jodoh':
       case 'cekjodoh': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20183,7 +20261,7 @@ Melanggar? garansi angus! `
       // === Islamic Menu
 
       case 'jadwalsholat': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20221,7 +20299,7 @@ Melanggar? garansi angus! `
 
       case 'asmaulhusna': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20246,7 +20324,7 @@ Melanggar? garansi angus! `
 
       case 'niatsholat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20282,7 +20360,7 @@ Melanggar? garansi angus! `
         break
 
       case 'surah': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20336,7 +20414,7 @@ Melanggar? garansi angus! `
       case 'doa':
       case 'berdoa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -20377,7 +20455,7 @@ Melanggar? garansi angus! `
 
       // ========== TEXT TO IMAGE ==========
       case 'txt2img': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -20666,7 +20744,7 @@ Melanggar? garansi angus! `
 
       // ========== IMAGE TO IMAGE (Edit Gambar) ==========
       case 'img2img': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -20816,7 +20894,7 @@ Contoh:
 
       // ========== TEXT TO VIDEO ==========
       case 'txt2vid': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -20869,7 +20947,7 @@ Contoh:
 
       // ========== TEXT TO MUSIC ==========
       case 'txt2music': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -20924,7 +21002,7 @@ Contoh:
       // ========== TEXT TO SPEECH (NekoLabs Nova) ==========
       case 'ttsn':
       case 'ttsnova': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -20933,10 +21011,10 @@ Contoh:
         try {
           preact();
           console.log('[TTS NOVA] Generating voice with NekoLabs nova...');
-          
+
           const ttsUrl = `https://api.nekolabs.web.id/tools/tts/openai?text=${encodeURIComponent(text)}&voice=nova`;
           const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
-          
+
           if (ttsRes.data?.success && ttsRes.data?.result) {
             await aspir.sendMessage(m.chat, {
               audio: { url: ttsRes.data.result },
@@ -20957,7 +21035,7 @@ Contoh:
       case 'groq':
       case 'miti':
       case 'mitihikari': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -21010,7 +21088,7 @@ Contoh:
       case 'websearch':
       case 'search':
       case 'google': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -21081,7 +21159,7 @@ Contoh:
       case 'felo':
       case 'riset':
       case 'fakta': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -21110,7 +21188,7 @@ Contoh:
       case 'llama':
       case 'code':
       case 'coding': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) return;
         }
@@ -21234,7 +21312,7 @@ Contoh:
         break
 
       case 'emojimix': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21264,7 +21342,7 @@ Contoh:
 
       case 'brat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21299,7 +21377,7 @@ Contoh:
 
       case 'setprofit': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21346,7 +21424,7 @@ Contoh:
 
       case 'buynokos': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21472,7 +21550,7 @@ Contoh:
 
       case 'listapk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21566,7 +21644,7 @@ Contoh:
 
       case 'negara':
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21595,7 +21673,7 @@ Contoh:
 
       case 'ceksms': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21636,7 +21714,7 @@ Contoh:
 
       case 'cekapk': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21729,7 +21807,7 @@ Contoh:
 
       case 'batal': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21877,7 +21955,7 @@ Contoh:
 
       case 'sendsms': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21920,7 +21998,7 @@ Contoh:
 
       case 'resend': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -21963,7 +22041,7 @@ Contoh:
 
       case 'nokos_telkomsel': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22080,7 +22158,7 @@ Contoh:
 
       case 'nokos_indosat': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22197,7 +22275,7 @@ Contoh:
 
       case 'nokos_axis': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22314,7 +22392,7 @@ Contoh:
 
       case 'nokos_three': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22431,7 +22509,7 @@ Contoh:
 
       case 'nokos_smartfren': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22550,7 +22628,7 @@ Contoh:
 
       case 'jadibot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22567,7 +22645,7 @@ Contoh:
 
       case 'stopjadibot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22587,7 +22665,7 @@ Contoh:
 
       case 'listjadibot': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22604,7 +22682,7 @@ Contoh:
 
       case 'ceknickff': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22635,7 +22713,7 @@ Contoh:
 
       case 'ceknickml': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22673,7 +22751,7 @@ Contoh:
       case 'hdimg':
       case 'remini':
       case 'enhance': {
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22698,7 +22776,7 @@ Contoh:
 
       case 'recolor': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22723,7 +22801,7 @@ Contoh:
 
       case 'dehaze': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22748,7 +22826,7 @@ Contoh:
 
       case 'tourl': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22777,7 +22855,7 @@ Contoh:
 
       case 'ssweb': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22805,7 +22883,7 @@ Contoh:
       case 'removebg':
       case 'nobg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22826,7 +22904,7 @@ Contoh:
 
       case 'resize': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22856,7 +22934,7 @@ Contoh:
 
       case 'qc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -22909,7 +22987,7 @@ Contoh:
       case 'qccolor':
       case 'qcstick': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23104,7 +23182,7 @@ Contoh:
       case 'qckode':
       case 'kodeqc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23119,7 +23197,7 @@ Contoh:
       case 'stiker':
       case 'sticker': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23156,7 +23234,7 @@ Contoh:
 
       case 'smeme': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23181,7 +23259,7 @@ Contoh:
       case 'wm':
       case 'swm': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23217,7 +23295,7 @@ Contoh:
       case 'gtts':
       case 'say': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23241,7 +23319,7 @@ Contoh:
       case 'ttsall':
       case 'allvoice': {
         // Test semua voice TTS NekoLabs sekaligus
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23302,7 +23380,7 @@ Contoh:
       case 'tts':
       case 'ttsai': {
         // TTS dengan pilihan voice
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id);
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23378,7 +23456,7 @@ Contoh:
 
       case 'getvideo': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23396,7 +23474,7 @@ Contoh:
 
       case 'getmusic': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23416,7 +23494,7 @@ Contoh:
       case 'cekkodam':
       case 'cekkhodam': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23552,7 +23630,7 @@ ${monospace("CEK  KHODAM")}
       case 'toimage':
       case 'toimg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23583,7 +23661,7 @@ ${monospace("CEK  KHODAM")}
       case 'toaudio':
       case 'tomp3': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23608,7 +23686,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'tovn': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23638,7 +23716,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'listpc': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23659,7 +23737,7 @@ ${monospace("CEK  KHODAM")}
       case 'translate':
       case 'tr': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23682,7 +23760,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'listbahasa': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23708,7 +23786,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'ytkomen': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23739,7 +23817,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'carbon': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23779,7 +23857,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'hitung': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23806,7 +23884,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'stcrandom': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23834,7 +23912,7 @@ ${monospace("CEK  KHODAM")}
 
       case 'daimg': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (m.chat == allowedGroupId) {
+        if (allowedGroupIds.includes(m.chat)) {
           const botNumber = await aspir.decodeJid(aspir.user.id); // Ambil nomor bot
           if (botNumber !== allowedBotNumber) {
             console.log('Fitur ini hanya dapat digunakan oleh bot resmi di grup ini.');
@@ -23874,7 +23952,7 @@ ${monospace("CEK  KHODAM")}
       case 'password':
       case 'kode': {
         // Cek apakah pesan berasal dari grup yang diizinkan
-        if (!m.isGroup || m.chat !== allowedGroupId) {
+        if (!m.isGroup || !allowedGroupIds.includes(m.chat)) {
           m.reply(
             'Maaf, fitur ini hanya dapat digunakan di grup 𝕬𝖘𝖕𝖎𝖗𝖆 𝕭𝖔𝖙.\nSilahkan masuk grup menggunakan link berikut:\nhttps://chat.whatsapp.com/JMxvNANUV1gEXKmXMl3zvO'
           );
@@ -23889,38 +23967,27 @@ ${monospace("CEK  KHODAM")}
         }
 
         const generatedCode = generateRandomKey(); // Buat kode acak
-        const userNumber = m.sender; // Ambil nomor pengguna (contoh: "628123456789@s.whatsapp.net")
-
-        // Import MongoDB dan koneksi database
-        const { MongoClient } = require('mongodb');
-        const uri = global.mongoUri; // Ganti <username> dan <password>
-        const client = new MongoClient(uri);
-        const dbName = 'myDatabase'; // Ganti dengan nama database Anda
-        const collectionName = 'userCodes'; // Ganti dengan nama koleksi Anda
+        const userNumber = m.sender; // Ambil nomor pengguna
 
         // Fungsi untuk mengirim pesan pribadi
         const sendPrivateMessage = async (message) => {
-          await aspir.sendMessage(userNumber, { text: message }); // Pastikan 'aspir' adalah instance dari bot Anda
+          await aspir.sendMessage(userNumber, { text: message });
         };
 
         try {
-          // Koneksikan ke MongoDB
-          await client.connect();
-          const db = client.db(dbName);
-          const collection = db.collection(collectionName);
-
-          // Cek apakah pengguna sudah memiliki kode
-          const existingUser = await collection.findOne({ user: userNumber });
+          // Cek apakah pengguna sudah memiliki kode dari Firestore
+          const docId = userNumber.replace(/[^a-zA-Z0-9]/g, '_');
+          const existingUser = await getFirestoreDoc('userCodes', docId);
 
           if (existingUser) {
             // Jika pengguna sudah ada, kirim kode lama ke pengguna secara pribadi
             await sendPrivateMessage(`Anda sudah memiliki Kode.\nKode lama Anda: ${existingUser.code}`);
           } else {
             // Jika pengguna belum ada, buat data baru
-            const newData = { code: generatedCode, user: userNumber };
+            const newData = { code: generatedCode, user: userNumber, createdAt: new Date() };
 
-            // Simpan data baru ke MongoDB
-            await collection.insertOne(newData);
+            // Simpan data baru ke Firestore
+            await setFirestoreDoc('userCodes', docId, newData);
 
             // Kirim kode baru ke pengguna secara pribadi
             await sendPrivateMessage(`Kode Anda: ${generatedCode}`);
@@ -23931,9 +23998,6 @@ ${monospace("CEK  KHODAM")}
         } catch (error) {
           console.error('Terjadi kesalahan:', error);
           m.reply('Terjadi kesalahan saat memproses permintaan Anda. Silakan coba lagi nanti.');
-        } finally {
-          // Tutup koneksi MongoDB
-          // await client.close();
         }
       }
         break;
@@ -24112,8 +24176,8 @@ ${monospace("CEK  KHODAM")}
           const isReplyToBot = quotedContext?.participant === botNumber ||
             (quotedContext?.quotedMessage && quotedContext?.participant === botNumber);
 
-          // Auto-read functionality
-          if (isCmd && global.autoread) {
+          // Auto-read functionality - centang biru semua pesan
+          if (global.autoread) {
             const readkey = { remoteJid: m.chat, id: m.key.id, participant: m.isGrup ? m.key.participant : undefined };
             await aspir.readMessages([readkey]);
           }
@@ -24130,7 +24194,7 @@ ${monospace("CEK  KHODAM")}
             if (m.key.id.startsWith('ILSYM')) return;
 
             if (/^.*false|disable|(turn)?off|0/i.test(m.text)) return;
-            if (m.chat == allowedGroupId) {
+            if (allowedGroupIds.includes(m.chat)) {
               const botNumber = await aspir.decodeJid(aspir.user.id);
               if (botNumber !== allowedBotNumber) return;
             }
@@ -25553,28 +25617,21 @@ _.bukti_ (gambar + caption .bukti)`;
                   const noLimitNumber = '6285778216386@s.whatsapp.net';
                   const isNoLimitUser = senderId === noLimitNumber;
 
-                  // Fungsi untuk get/set ngambek points dari MongoDB
+                  // Fungsi untuk get/set ngambek points dari Firestore
                   const getNgambekPoints = async (userId) => {
                     // Cek cache dulu
                     if (global.mitiNgambekPoints[userId] !== undefined) {
                       return global.mitiNgambekPoints[userId];
                     }
 
-                    let client;
                     try {
-                      client = new MongoClient(mongoUri);
-                      await client.connect();
-                      const db = client.db('myDatabase');
-                      const collection = db.collection('mitiNgambekPoints');
-                      const userData = await collection.findOne({ oderId: userId });
+                      const docId = userId.replace(/[^a-zA-Z0-9]/g, '_');
+                      const userData = await getFirestoreDoc('mitiNgambekPoints', docId);
                       const points = userData?.ngambekPoints || 0;
                       global.mitiNgambekPoints[userId] = points; // Cache
                       return points;
                     } catch (err) {
-                      console.log('[NGAMBEK POINTS GET ERROR]', err.message);
                       return global.mitiNgambekPoints[userId] || 0;
-                    } finally {
-                      if (client) await client.close();
                     }
                   };
 
@@ -25582,27 +25639,15 @@ _.bukti_ (gambar + caption .bukti)`;
                     // Update cache
                     global.mitiNgambekPoints[oderId] = Math.max(0, points); // Tidak boleh minus
 
-                    let client;
                     try {
-                      client = new MongoClient(mongoUri);
-                      await client.connect();
-                      const db = client.db('myDatabase');
-                      const collection = db.collection('mitiNgambekPoints');
-                      await collection.updateOne(
-                        { oderId: oderId },
-                        {
-                          $set: {
-                            oderId: oderId,
-                            ngambekPoints: Math.max(0, points),
-                            lastUpdated: new Date()
-                          }
-                        },
-                        { upsert: true }
-                      );
+                      const docId = oderId.replace(/[^a-zA-Z0-9]/g, '_');
+                      await setFirestoreDoc('mitiNgambekPoints', docId, {
+                        oderId: oderId,
+                        ngambekPoints: Math.max(0, points),
+                        lastUpdated: new Date()
+                      });
                     } catch (err) {
-                      console.log('[NGAMBEK POINTS UPDATE ERROR]', err.message);
-                    } finally {
-                      if (client) await client.close();
+                      // Silent error
                     }
                   };
 
@@ -27463,10 +27508,10 @@ Contoh:
                   try {
                     preact();
                     console.log('[TTS LOGIC] Generating voice with NekoLabs nova...');
-                    
+
                     const ttsUrl = `https://api.nekolabs.web.id/tools/tts/openai?text=${encodeURIComponent(logicQuery)}&voice=nova`;
                     const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
-                    
+
                     if (ttsRes.data?.success && ttsRes.data?.result) {
                       await aspir.sendMessage(m.chat, {
                         audio: { url: ttsRes.data.result },
@@ -27811,7 +27856,7 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
                     const voiceState = global.voiceConversation[m.sender];
                     const voiceStateValid = voiceState && (Date.now() - voiceState.timestamp < 10 * 60 * 1000);
                     const wasInVoiceMode = voiceStateValid && voiceState.mode === 'voice';
-                    
+
                     // Cek apakah user reply ke VN dari Miti
                     const isReplyToMitiVoice = m.quoted && m.quoted.mtype === 'audioMessage' && m.quoted.fromMe;
 
@@ -27838,15 +27883,6 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
 
                     // Deteksi apakah user kirim audio/voice note
                     const userSentVoice = isAudio || type === 'audioMessage';
-                    
-                    // Debug log
-                    console.log('[MITI VOICE DEBUG] ===========================');
-                    console.log('[MITI VOICE DEBUG] userText:', userText);
-                    console.log('[MITI VOICE DEBUG] userSentVoice:', userSentVoice);
-                    console.log('[MITI VOICE DEBUG] wasInVoiceMode:', wasInVoiceMode);
-                    console.log('[MITI VOICE DEBUG] isReplyToMitiVoice:', isReplyToMitiVoice);
-                    console.log('[MITI VOICE DEBUG] requestVoice:', requestVoice);
-                    console.log('[MITI VOICE DEBUG] requestText:', requestText);
 
                     // Prioritas:
                     // 1. User minta teks → jawab teks (reset voice mode)
@@ -27855,30 +27891,21 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
                     // 4. User reply VN Miti → jawab voice (lanjut voice mode)
                     // 5. Sebelumnya voice mode → lanjut voice
                     // 6. Default → jawab teks
-                    
+
                     if (requestText) {
                       shouldReplyWithVoice = false;
                       global.voiceConversation[m.sender] = { mode: 'text', timestamp: Date.now() };
-                      console.log('[MITI VOICE DEBUG] User requested TEXT, resetting voice mode');
                     } else if (requestVoice) {
                       shouldReplyWithVoice = true;
-                      console.log('[MITI VOICE DEBUG] User requested VOICE');
                     } else if (userSentVoice) {
                       shouldReplyWithVoice = true;
-                      console.log('[MITI VOICE DEBUG] User sent VOICE NOTE');
                     } else if (isReplyToMitiVoice) {
                       shouldReplyWithVoice = true;
-                      console.log('[MITI VOICE DEBUG] User replied to Miti VOICE');
                     } else if (wasInVoiceMode) {
                       shouldReplyWithVoice = true;
-                      console.log('[MITI VOICE DEBUG] Continuing VOICE MODE from previous');
                     } else {
                       shouldReplyWithVoice = false;
-                      console.log('[MITI VOICE DEBUG] Default TEXT mode');
                     }
-                    
-                    console.log('[MITI VOICE DEBUG] FINAL shouldReplyWithVoice:', shouldReplyWithVoice);
-                    console.log('[MITI VOICE DEBUG] ===========================');
 
                     if (shouldReplyWithVoice) {
                       // Update voice state
@@ -27891,10 +27918,9 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
                         }
 
                         // Gunakan NekoLabs TTS dengan voice nova
-                        console.log('[MITI VOICE] Generating voice with NekoLabs nova...');
                         const ttsUrl = `https://api.nekolabs.web.id/tools/tts/openai?text=${encodeURIComponent(voiceText)}&voice=nova`;
                         const ttsRes = await axios.get(ttsUrl, { timeout: 30000 });
-                        
+
                         if (ttsRes.data?.success && ttsRes.data?.result) {
                           // Kirim voice note dari URL langsung
                           await aspir.sendMessage(m.chat, {
@@ -27902,7 +27928,6 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
                             mimetype: 'audio/mpeg',
                             ptt: true
                           }, { quoted: m });
-                          console.log('[MITI VOICE] Voice sent successfully');
 
                           // Kirim teks juga jika jawaban panjang
                           if (groqResult.length > 500) {
@@ -27911,11 +27936,9 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
                           }
                         } else {
                           // Fallback ke teks jika TTS gagal
-                          console.log('[MITI VOICE] TTS failed, sending text instead');
                           m.reply(groqResult);
                         }
                       } catch (voiceErr) {
-                        console.log('[MITI VOICE] Error:', voiceErr.message);
                         m.reply(groqResult);
                       }
                     } else {
@@ -27993,6 +28016,42 @@ User harus minta maaf berkali-kali untuk mengurangi kemarahanmu!`;
         } catch (mitiErr) {
           console.error('[MITI ERROR]', mitiErr);
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // MITI AI - Personal Chat Assistant
+    // ═══════════════════════════════════════════════════════════════
+    // Auto-reply for non-command messages in personal chat
+
+    // Debug: Check conditions
+    const isNotFromMe = !m.key.fromMe;
+    const isPersonalChat = m.chat.endsWith('@s.whatsapp.net');
+    const isNotCommand = !command;
+    const userText = m.text || '';
+    const hasText = userText.trim().length > 0;
+
+    console.log('[MITI HANDLER CHECK]', {
+      isNotFromMe,
+      isPersonalChat,
+      isNotCommand,
+      hasText,
+      chat: m.chat,
+      text: userText.substring(0, 50)
+    });
+
+    if (isNotFromMe && isPersonalChat && isNotCommand) {
+      try {
+        if (hasText) {
+          console.log('[MITI] ✅ Handler TRIGGERED!');
+          await Miti.handleMessage(aspir, m, userText);
+          return;
+        }
+      } catch (mitiErr) {
+        console.error('[MITI ERROR]:', mitiErr.message);
+        console.error(mitiErr.stack);
+      }
+    } else {
+      console.log('[MITI] ❌ Handler NOT triggered - conditions not met');
     }
 
     let lastErrorSentTime = 0
